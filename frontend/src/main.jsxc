@@ -1,0 +1,372 @@
+//import React, { useState } from 'react'
+//import { createRoot } from 'react-dom/client'
+//import './style.css'
+//
+//
+//const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+//const [uploadedSheets, setUploadedSheets] = useState([]);
+//
+//function App() {
+//  const [file, setFile] = useState(null)
+//  const [uploadInfo, setUploadInfo] = useState(null)
+//  const [uploading, setUploading] = useState(false)
+//  const [reconciling, setReconciling] = useState(false)
+//  const [message, setMessage] = useState('')
+//  const [error, setError] = useState('')
+//
+//  async function handleUpload() {
+//    if (!file) return
+//    setUploading(true)
+//    setError('')
+//    setMessage('')
+//    setUploadInfo(null)
+//    const form = new FormData()
+//    form.append('file', file)
+//    try {
+//      const response = await fetch(`${API_BASE}/api/bank-reconciliation/upload`, {
+//        method: 'POST',
+//        body: form,
+//      })
+//      const data = await response.json()
+//      if (!response.ok) throw new Error(data.detail || 'Upload failed')
+//      setUploadInfo(data)
+//      setMessage(data.message || 'Upload completed')
+//    } catch (e) {
+//      setError(e.message || 'Unable to connect to backend')
+//    } finally {
+//      setUploading(false)
+//    }
+//  }
+//
+//  async function handleReconcile() {
+//    if (!uploadInfo?.upload_id) return
+//    setReconciling(true)
+//    setError('')
+//    setMessage('')
+//    try {
+//      const response = await fetch(`${API_BASE}/api/bank-reconciliation/reconcile/${uploadInfo.upload_id}`, {
+//        method: 'POST',
+//      })
+//      const data = await response.json()
+//      if (!response.ok) throw new Error(data.detail || 'Reconciliation request failed')
+//      setMessage(data.message)
+//    } catch (e) {
+//      setError(e.message || 'Reconciliation request failed')
+//    } finally {
+//      setReconciling(false)
+//    }
+//  }
+//
+//  return (
+//    <main className="page">
+//      <header className="header">
+//        <div className="brand-mark">A</div>
+//        <div>
+//          <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
+//          <h1>Bank Reconciliation</h1>
+//          <p className="subtitle">Upload your bank statement to begin the reconciliation process.</p>
+//        </div>
+//      </header>
+//
+//
+//      <section className="panel">
+//        <h2>Upload bank statement</h2>
+//        <p className="helper">Supported file formats: CSV, XLSX, XLS</p>
+//        <label className="file-picker">
+//          <input type="file" accept=".csv,.xlsx,.xls" onChange={(e) => {
+//            setFile(e.target.files?.[0] || null)
+//            setUploadInfo(null)
+//            setMessage('')
+//            setError('')
+//          }} />
+//          <span className="file-icon">↑</span>
+//          <strong>{file ? file.name : 'Choose a file or browse'}</strong>
+//          <small>{file ? `${(file.size / 1024).toFixed(1)} KB selected` : 'Select a bank statement file'}</small>
+//        </label>
+//
+//        <div className="actions">
+//          <button className="primary" disabled={!file || uploading} onClick={handleUpload}>
+//            {uploading ? 'Uploading…' : 'Upload file'}
+//          </button>
+//          <button className="secondary" disabled={!uploadInfo || reconciling} onClick={handleReconcile}>
+//            {reconciling ? 'Starting…' : 'Reconcile'}
+//          </button>
+//        </div>
+//
+//        {uploadInfo && <div className="upload-summary">
+//          <div className="success-dot" />
+//          <div><strong>File uploaded successfully</strong><p>{uploadInfo.original_filename} · {uploadInfo.size_bytes.toLocaleString()} bytes</p></div>
+//        </div>}
+//        {message && <div className="notice success">{message}</div>}
+//        {error && <div className="notice error">{error}</div>}
+//      </section>
+//      <footer>Bank Reconciliation Module · Standalone development scaffold</footer>
+//    </main>
+//  )
+//}
+//
+//
+//createRoot(document.getElementById('root')).render(<App />)
+
+
+import React, { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import './style.css'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+
+function App() {
+  const [file, setFile] = useState(null)
+  const [uploadInfo, setUploadInfo] = useState(null)
+  const [uploadedSheets, setUploadedSheets] = useState([])
+  const [uploading, setUploading] = useState(false)
+  const [reconciling, setReconciling] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  async function handleUpload() {
+    if (!file) return
+
+    setUploading(true)
+    setError('')
+    setMessage('')
+    setUploadInfo(null)
+    setUploadedSheets([])
+
+    const form = new FormData()
+    form.append('file', file)
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/bank-reconciliation/upload`,
+        {
+          method: 'POST',
+          body: form,
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Upload failed')
+      }
+
+      // Save uploaded file information
+      setUploadInfo(data)
+
+      // Save the extracted sheet information
+      setUploadedSheets(data.sheets || [])
+
+      setMessage(data.message || 'Upload completed successfully')
+    } catch (e) {
+      setError(e.message || 'Unable to connect to backend')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function handleReconcile() {
+    if (!uploadInfo?.upload_id) return
+
+    setReconciling(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/bank-reconciliation/reconcile/${uploadInfo.upload_id}`,
+        {
+          method: 'POST',
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Reconciliation request failed')
+      }
+
+      setMessage(data.message || 'Reconciliation started')
+    } catch (e) {
+      setError(e.message || 'Reconciliation request failed')
+    } finally {
+      setReconciling(false)
+    }
+  }
+
+  function handleFileChange(e) {
+    const selectedFile = e.target.files?.[0] || null
+
+    setFile(selectedFile)
+    setUploadInfo(null)
+    setUploadedSheets([])
+    setMessage('')
+    setError('')
+  }
+
+  return (
+    <main className="page">
+      <header className="header">
+        <div className="brand-mark">A</div>
+
+        <div>
+          <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
+          <h1>Bank Reconciliation</h1>
+          <p className="subtitle">
+            Upload your bank statement to begin the reconciliation process.
+          </p>
+        </div>
+      </header>
+
+      <section className="panel">
+        <h2>Upload bank statement</h2>
+
+        <p className="helper">
+          Supported file formats: CSV, XLSX, XLS
+        </p>
+
+        <label className="file-picker">
+          <input
+            type="file"
+            accept=".csv,.xlsx,.xls"
+            onChange={handleFileChange}
+          />
+
+          <span className="file-icon">↑</span>
+
+          <strong>
+            {file ? file.name : 'Choose a file or browse'}
+          </strong>
+
+          <small>
+            {file
+              ? `${(file.size / 1024).toFixed(1)} KB selected`
+              : 'Select a bank statement file'}
+          </small>
+        </label>
+
+        <div className="actions">
+          <button
+            className="primary"
+            disabled={!file || uploading}
+            onClick={handleUpload}
+          >
+            {uploading ? 'Uploading…' : 'Upload file'}
+          </button>
+
+          <button
+            className="secondary"
+            disabled={!uploadInfo || reconciling}
+            onClick={handleReconcile}
+          >
+            {reconciling ? 'Starting…' : 'Reconcile'}
+          </button>
+        </div>
+
+        {/* Upload summary */}
+        {uploadInfo && (
+          <div className="upload-summary">
+            <div className="success-dot" />
+
+            <div>
+              <strong>File uploaded successfully</strong>
+
+              <p>
+                {uploadInfo.original_filename || uploadInfo.filename}
+                {' · '}
+                {(uploadInfo.file_size ?? uploadInfo.size_bytes ?? 0).toLocaleString()}
+                {' bytes'}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Success / Error messages */}
+        {message && (
+          <div className="notice success">
+            {message}
+          </div>
+        )}
+
+        {error && (
+          <div className="notice error">
+            {error}
+          </div>
+        )}
+      </section>
+
+      {/* Extracted Excel / CSV sheets */}
+      {uploadedSheets.length > 0 && (
+        <section className="panel sheets-panel">
+          <div className="sheets-header">
+            <div>
+              <h2>Detected sheets</h2>
+              <p className="helper">
+                Sheets and columns extracted from the uploaded file
+              </p>
+            </div>
+
+            <span className="sheet-count">
+              {uploadedSheets.length} sheet
+              {uploadedSheets.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+
+          <div className="sheets-container">
+            {uploadedSheets.map((sheet, index) => (
+              <div className="sheet-card" key={sheet.sheet_index ?? index}>
+                <div className="sheet-card-header">
+                  <div className="sheet-number">
+                    {index + 1}
+                  </div>
+
+                  <div className="sheet-title">
+                    <h3>{sheet.sheet_name}</h3>
+
+                    <p>
+                      {sheet.columns?.length || 0} columns detected
+                      {sheet.header_row
+                        ? ` · Header row ${sheet.header_row}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {sheet.columns && sheet.columns.length > 0 ? (
+                  <div className="column-list">
+                    {sheet.columns.map((column, columnIndex) => {
+                      // Backend may return a string or a column object
+                      const columnName =
+                        typeof column === 'string'
+                          ? column
+                          : column.column_name || column.name
+
+                      return (
+                        <span
+                          className="column-chip"
+                          key={`${index}-${columnIndex}`}
+                        >
+                          {columnName}
+                        </span>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="helper">
+                    No columns detected in this sheet.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <footer>
+        Bank Reconciliation Module · Standalone development scaffold
+      </footer>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')).render(<App />)

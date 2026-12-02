@@ -1,0 +1,1242 @@
+#import os
+#import uuid
+#from pathlib import Path
+#from typing import Any
+#
+#from dotenv import load_dotenv
+#from fastapi import FastAPI, File, HTTPException, UploadFile
+#from fastapi.middleware.cors import CORSMiddleware
+#
+#from .db import check_database_connection
+#
+#load_dotenv()
+#
+#
+#UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads"))
+#UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+#FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:5173")
+#
+#app = FastAPI(title="Avensons Bank Reconciliation Module", version="0.1.0")
+#app.add_middleware(
+#    CORSMiddleware,
+#    allow_origins=[FRONTEND_ORIGIN],
+#    allow_credentials=True,
+#    allow_methods=["*"],
+#    allow_headers=["*"],
+#)
+#
+#
+#@app.get("/api/health")
+#def health() -> dict[str, Any]:
+#    return {"status": "ok", "module": "bank-reconciliation"}
+#
+#
+#@app.get("/api/health/database")
+#def database_health() -> dict[str, Any]:
+#    try:
+#        check_database_connection()
+#        return {"status": "connected"}
+#    except Exception as exc:
+#        # Do not expose exception details or credentials in API responses.
+#        raise HTTPException(status_code=503, detail="Database connection failed") from exc
+#
+#
+#
+#@app.post("/api/bank-reconciliation/upload")
+#async def upload_statement(file: UploadFile = File(...)) -> dict[str, Any]:
+#    if not file.filename:
+#        raise HTTPException(status_code=400, detail="Filename is required")
+#
+#    ext = Path(file.filename).suffix.lower()
+#    if ext not in {".csv", ".xlsx", ".xls"}:
+#        raise HTTPException(status_code=400, detail="Upload CSV or Excel file")
+#
+#    upload_id = str(uuid.uuid4())
+#    safe_name = f"{upload_id}{ext}"
+#    destination = UPLOAD_DIR / safe_name
+#
+#
+#    try:
+#        contents = await file.read()
+#        if not contents:
+#            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+#        destination.write_bytes(contents)
+#    finally:
+#        await file.close()
+#
+#    return {
+#        "upload_id": upload_id,
+#        "original_filename": file.filename,
+#        "stored_filename": safe_name,
+#        "size_bytes": len(contents),
+#        "message": "File uploaded successfully. Ready for reconciliation.",
+#    }
+#
+#
+#@app.post("/api/bank-reconciliation/reconcile/{upload_id}")
+#def reconcile(upload_id: str) -> dict[str, Any]:
+#    """Placeholder endpoint. Reconciliation algorithm will be implemented later."""
+#    matches = list(UPLOAD_DIR.glob(f"{upload_id}.*"))
+#    if not matches:
+#        raise HTTPException(status_code=404, detail="Uploaded file not found")
+#
+#    return {
+#        "upload_id": upload_id,
+#        "status": "pending_implementation",
+#        "message": "Upload found. Reconciliation logic will be added in a later phase.",
+#    }
+#
+
+#import os
+#import uuid
+#from pathlib import Path
+#
+#import pandas as pd
+#
+#from fastapi import FastAPI, UploadFile, File, HTTPException
+#from fastapi.middleware.cors import CORSMiddleware
+#
+#from app.db import (
+#    SessionLocal,
+#    UploadedFile,
+#    UploadedSheet,
+#    SheetColumn,
+#    create_tables,
+#    check_database_connection,
+#)
+#
+#BASE_DIR = Path(__file__).resolve().parent.parent
+#UPLOAD_DIR = BASE_DIR / os.getenv("UPLOAD_DIR", "uploads")
+#UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+#
+#app = FastAPI(title="Avensons Bank Reconciliation Module")
+#
+#app.add_middleware(
+#    CORSMiddleware,
+#    allow_origins=[
+#        "http://localhost:5173",
+#        "http://127.0.0.1:5173",
+#    ],
+#    allow_credentials=True,
+#    allow_methods=["*"],
+#    allow_headers=["*"],
+#)
+#
+#
+#@app.on_event("startup")
+#def startup():
+#    create_tables()
+#
+#
+#@app.get("/api/health")
+#def health():
+#    return {"status": "API is running"}
+#
+#
+#@app.get("/api/health/database")
+#def database_health():
+#    try:
+#        check_database_connection()
+#        return {"status": "healthy", "database": "connected"}
+#    except Exception as exc:
+#        raise HTTPException(
+#            status_code=503,
+#            detail=f"Database connection failed: {str(exc)}",
+#        )
+#
+#
+#def clean_header(value):
+#    if value is None:
+#        return None
+#
+#    value = str(value).strip()
+#
+#    if not value or value.lower().startswith("unnamed:"):
+#        return None
+#
+#    return value
+#
+#
+#def detect_header_row(raw_df, max_scan_rows=50):
+#    """
+#    Detect the row most likely to contain spreadsheet column headers.
+#
+#    Returns a zero-based row index.
+#    """
+#    best_row = None
+#    best_score = 0
+#
+#    scan_limit = min(len(raw_df), max_scan_rows)
+#
+#    for row_index in range(scan_limit):
+#        row = raw_df.iloc[row_index]
+#
+#        values = [
+#            clean_header(value)
+#            for value in row.tolist()
+#        ]
+#
+#        non_empty = [value for value in values if value is not None]
+#
+#        # Ignore rows with too few cells to be a real header.
+#        if len(non_empty) < 2:
+#            continue
+#
+#        score = len(non_empty)
+#
+#        # Headers are usually mostly text.
+#        text_count = sum(
+#            isinstance(value, str)
+#            for value in non_empty
+#        )
+#
+#        score += text_count
+#
+#        # Penalize duplicate/very generic rows slightly.
+#        unique_count = len(set(non_empty))
+#        score += unique_count
+#
+#        if score > best_score:
+#            best_score = score
+#            best_row = row_index
+#
+#    return best_row
+#
+#
+#def extract_excel_sheets(file_path):
+#    """
+#    Extract sheet names and detected headers from Excel workbook.
+#    """
+#    workbook = pd.ExcelFile(file_path)
+#
+#    results = []
+#
+#    for sheet_index, sheet_name in enumerate(workbook.sheet_names):
+#        raw_df = pd.read_excel(
+#            file_path,
+#            sheet_name=sheet_name,
+#            header=None,
+#            dtype=object,
+#        )
+#
+#        header_index = detect_header_row(raw_df)
+#
+#        columns = []
+#
+#        if header_index is not None:
+#            header_values = raw_df.iloc[header_index].tolist()
+#
+#            for column_index, value in enumerate(header_values):
+#                column_name = clean_header(value)
+#
+#                if column_name:
+#                    columns.append({
+#                        "column_index": column_index,
+#                        "column_name": column_name,
+#                    })
+#
+#        results.append({
+#            "sheet_name": sheet_name,
+#            "sheet_index": sheet_index,
+#            "header_row": (
+#                header_index + 1 if header_index is not None else None
+#            ),
+#            "columns": columns,
+#        })
+#
+#    return results
+#
+#
+#def extract_csv_columns(file_path):
+#    raw_df = pd.read_csv(
+#        file_path,
+#        header=None,
+#        dtype=object,
+#        nrows=50,
+#    )
+#
+#    header_index = detect_header_row(raw_df)
+#
+#    columns = []
+#
+#    if header_index is not None:
+#        header_values = raw_df.iloc[header_index].tolist()
+#
+#        for column_index, value in enumerate(header_values):
+#            column_name = clean_header(value)
+#
+#            if column_name:
+#                columns.append({
+#                    "column_index": column_index,
+#                    "column_name": column_name,
+#                })
+#
+#    return [{
+#        "sheet_name": "CSV",
+#        "sheet_index": 0,
+#        "header_row": (
+#            header_index + 1 if header_index is not None else None
+#        ),
+#        "columns": columns,
+#    }]
+#
+#
+#@app.post("/api/bank-reconciliation/upload")
+#async def upload_file(file: UploadFile = File(...)):
+#    allowed_extensions = {".csv", ".xlsx", ".xls"}
+#
+#    original_filename = file.filename or "uploaded_file"
+#
+#    extension = Path(original_filename).suffix.lower()
+#
+#    if extension not in allowed_extensions:
+#        raise HTTPException(
+#            status_code=400,
+#            detail="Only CSV, XLSX and XLS files are supported.",
+#        )
+#
+#    upload_id = str(uuid.uuid4())
+#    stored_filename = f"{upload_id}{extension}"
+#    file_path = UPLOAD_DIR / stored_filename
+#
+#    content = await file.read()
+#
+#    if not content:
+#        raise HTTPException(
+#            status_code=400,
+#            detail="Uploaded file is empty.",
+#        )
+#
+#    # Save the original file.
+#    with open(file_path, "wb") as destination:
+#        destination.write(content)
+#
+#    # Extract workbook structure.
+#    try:
+#        if extension == ".csv":
+#            extracted_sheets = extract_csv_columns(file_path)
+#        else:
+#            extracted_sheets = extract_excel_sheets(file_path)
+#
+#    except Exception as exc:
+#        file_path.unlink(missing_ok=True)
+#
+#        raise HTTPException(
+#            status_code=400,
+#            detail=f"Could not read spreadsheet: {str(exc)}",
+#        )
+#
+#    db = SessionLocal()
+#
+#    try:
+#        uploaded_file = UploadedFile(
+#            upload_id=upload_id,
+#            original_filename=original_filename,
+#            stored_filename=stored_filename,
+#            file_type=extension.replace(".", ""),
+#            file_size=len(content),
+#        )
+#
+#        db.add(uploaded_file)
+#        db.flush()
+#
+#        response_sheets = []
+#
+#        for sheet in extracted_sheets:
+#            uploaded_sheet = UploadedSheet(
+#                upload_id=upload_id,
+#                sheet_name=sheet["sheet_name"],
+#                sheet_index=sheet["sheet_index"],
+#                header_row=sheet["header_row"],
+#                columns_json=[
+#                    col["column_name"]
+#                    for col in sheet["columns"]
+#                ],
+#            )
+#
+#            db.add(uploaded_sheet)
+#            db.flush()
+#
+#            for col in sheet["columns"]:
+#                db.add(
+#                    SheetColumn(
+#                        sheet_id=uploaded_sheet.id,
+#                        column_index=col["column_index"],
+#                        column_name=col["column_name"],
+#                    )
+#                )
+#
+#            response_sheets.append({
+#                "sheet_name": sheet["sheet_name"],
+#                "sheet_index": sheet["sheet_index"],
+#                "header_row": sheet["header_row"],
+#                "columns": [
+#                    col["column_name"]
+#                    for col in sheet["columns"]
+#                ],
+#            })
+#
+#        db.commit()
+#
+#        return {
+#            "upload_id": upload_id,
+#            "filename": original_filename,
+#            "stored_filename": stored_filename,
+#            "file_size": len(content),
+#            "sheets": response_sheets,
+#            "message": "File uploaded and sheet structure saved successfully.",
+#        }
+#
+#    except Exception as exc:
+#        db.rollback()
+#        file_path.unlink(missing_ok=True)
+#
+#        raise HTTPException(
+#            status_code=500,
+#            detail=f"Failed to store uploaded file metadata: {str(exc)}",
+#        )
+#
+#    finally:
+#        db.close()
+#
+#
+#@app.get("/api/bank-reconciliation/uploads/{upload_id}")
+#def get_upload_details(upload_id: str):
+#    db = SessionLocal()
+#
+#    try:
+#        uploaded_file = (
+#            db.query(UploadedFile)
+#            .filter(UploadedFile.upload_id == upload_id)
+#            .first()
+#        )
+#
+#        if not uploaded_file:
+#            raise HTTPException(
+#                status_code=404,
+#                detail="Upload not found",
+#            )
+#
+#        sheets = (
+#            db.query(UploadedSheet)
+#            .filter(UploadedSheet.upload_id == upload_id)
+#            .order_by(UploadedSheet.sheet_index)
+#            .all()
+#        )
+#
+#        return {
+#            "upload_id": uploaded_file.upload_id,
+#            "filename": uploaded_file.original_filename,
+#            "sheets": [
+#                {
+#                    "sheet_name": sheet.sheet_name,
+#                    "sheet_index": sheet.sheet_index,
+#                    "header_row": sheet.header_row,
+#                    "columns": sheet.columns_json,
+#                }
+#                for sheet in sheets
+#            },
+#        }
+#
+#    finally:
+#        db.close()
+#
+#
+#@app.post("/api/bank-reconciliation/reconcile/{upload_id}")
+#def reconcile(upload_id: str):
+#    db = SessionLocal()
+#
+#    try:
+#        uploaded_file = (
+#            db.query(UploadedFile)
+#            .filter(UploadedFile.upload_id == upload_id)
+#            .first()
+#        )
+#
+#        if not uploaded_file:
+#            raise HTTPException(
+#                status_code=404,
+#                detail="Uploaded file not found",
+#            )
+#
+#        return {
+#            "upload_id": upload_id,
+#            "status": "metadata_extracted",
+#            "message": "Upload and sheet metadata are stored. Reconciliation logic will be added next.",
+#        }
+#
+#    finally:
+#        db.close()
+
+import os
+import uuid
+import csv
+import logging
+from pathlib import Path
+from contextlib import asynccontextmanager
+
+import pandas as pd
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.db import (
+    SessionLocal,
+    UploadedFile,
+    UploadedSheet,
+    SheetColumn,
+    create_tables,
+    check_database_connection,
+)
+from app.router.reconciliation import router as reconciliation_router
+
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+logger = logging.getLogger("bank_reconciliation")
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+UPLOAD_DIR = Path(
+    os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads"))
+)
+
+if not UPLOAD_DIR.is_absolute():
+    UPLOAD_DIR = BASE_DIR / UPLOAD_DIR
+
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
+
+MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+
+HEADER_SCAN_ROWS = 50
+
+
+# ============================================================
+# FASTAPI LIFESPAN
+# ============================================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("Starting Bank Reconciliation API")
+
+    try:
+        check_database_connection()
+        create_tables()
+
+        logger.info("Database connection verified")
+        logger.info("Database tables initialized")
+
+    except Exception as exc:
+        logger.exception("Startup database initialization failed")
+        raise RuntimeError(
+            f"Application startup failed due to database error: {exc}"
+        ) from exc
+
+    yield
+
+    logger.info("Shutting down Bank Reconciliation API")
+
+
+
+app = FastAPI(
+    title="Avensons Bank Reconciliation Module",
+    lifespan=lifespan,
+)
+app.include_router(reconciliation_router)
+
+# ============================================================
+# CORS
+# ============================================================
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ============================================================
+# HEALTH CHECKS
+# ============================================================
+
+@app.get("/api/health")
+def health():
+
+    return {
+        "status": "API is running"
+    }
+
+
+@app.get("/api/health/database")
+def database_health():
+
+    try:
+        check_database_connection()
+
+        return {
+            "status": "healthy",
+            "database": "connected",
+        }
+
+    except Exception as exc:
+
+        logger.exception("Database health check failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Database connection failed",
+        )
+
+
+# ============================================================
+# HEADER CLEANING
+# ============================================================
+
+def clean_header(value):
+
+    if value is None:
+        return None
+
+    if pd.isna(value):
+        return None
+
+    value = str(value).strip()
+
+    if not value:
+        return None
+
+    if value.lower().startswith("unnamed:"):
+        return None
+
+    return value
+
+
+# ============================================================
+# HEADER ROW DETECTION
+# ============================================================
+
+def detect_header_row(raw_df, max_scan_rows=HEADER_SCAN_ROWS):
+    """
+    Detect the most likely spreadsheet header row.
+
+    Returns:
+        Zero-based row index.
+        None if no reasonable header row is detected.
+    """
+
+    if raw_df is None or raw_df.empty:
+        return None
+
+    best_row = None
+    best_score = float("-inf")
+
+    scan_limit = min(len(raw_df), max_scan_rows)
+
+    for row_index in range(scan_limit):
+
+        row = raw_df.iloc[row_index].tolist()
+
+        cleaned_values = [
+            clean_header(value)
+            for value in row
+        ]
+
+        non_empty = [
+            value
+            for value in cleaned_values
+            if value is not None
+        ]
+
+        # A valid header should have at least two populated columns.
+        if len(non_empty) < 2:
+            continue
+
+        # Avoid rows where every value is duplicated.
+        unique_count = len(set(non_empty))
+
+        # Prefer rows containing multiple meaningful column names.
+        score = len(non_empty)
+
+        score += unique_count
+
+        # Original values are used to distinguish text from numeric data.
+        original_non_empty = [
+            value
+            for value in row
+            if value is not None and not pd.isna(value)
+        ]
+
+        text_count = sum(
+            isinstance(value, str)
+            and bool(str(value).strip())
+            for value in original_non_empty
+        )
+
+        numeric_count = sum(
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            for value in original_non_empty
+        )
+
+        score += text_count * 2
+        score -= numeric_count * 2
+
+        # Header rows usually contain mostly unique text.
+        duplicate_count = len(non_empty) - unique_count
+        score -= duplicate_count * 2
+
+        # Penalize rows that look like data instead of headers.
+        if len(original_non_empty) > 0:
+            numeric_ratio = numeric_count / len(original_non_empty)
+
+            if numeric_ratio > 0.5:
+                score -= 10
+
+        # Slight preference for earlier rows.
+        score -= row_index * 0.1
+
+        if score > best_score:
+            best_score = score
+            best_row = row_index
+
+    return best_row
+
+
+# ============================================================
+# EXTRACT HEADER COLUMNS
+# ============================================================
+
+def extract_columns_from_header(raw_df, header_index):
+
+    columns = []
+
+    if header_index is None:
+        return columns
+
+    header_values = raw_df.iloc[header_index].tolist()
+
+    for column_index, value in enumerate(header_values):
+
+        column_name = clean_header(value)
+
+        if column_name is None:
+            continue
+
+        columns.append({
+            "column_index": column_index,
+            "column_name": column_name,
+        })
+
+    return columns
+
+
+# ============================================================
+# CSV READING
+# ============================================================
+
+def read_csv_preview(file_path):
+    """
+    Read the first HEADER_SCAN_ROWS rows of a CSV file.
+
+    Attempts encoding fallbacks and delimiter detection.
+    """
+
+    encodings = [
+        "utf-8",
+        "utf-8-sig",
+        "cp1252",
+        "latin-1",
+    ]
+
+    last_exception = None
+
+    for encoding in encodings:
+
+        try:
+
+            raw_df = pd.read_csv(
+                file_path,
+                header=None,
+                dtype=object,
+                nrows=HEADER_SCAN_ROWS,
+                encoding=encoding,
+                sep=None,
+                engine="python",
+                on_bad_lines="error",
+            )
+
+            return raw_df
+
+        except UnicodeDecodeError as exc:
+
+            last_exception = exc
+            continue
+
+        except pd.errors.EmptyDataError:
+
+            raise ValueError("The CSV file contains no data.")
+
+        except pd.errors.ParserError as exc:
+
+            last_exception = exc
+            continue
+
+    raise ValueError(
+        f"Could not parse CSV file. Last error: {last_exception}"
+    )
+
+
+def extract_csv_columns(file_path):
+
+    raw_df = read_csv_preview(file_path)
+
+    header_index = detect_header_row(raw_df)
+
+    columns = extract_columns_from_header(
+        raw_df,
+        header_index,
+    )
+
+    return [{
+        "sheet_name": "CSV",
+        "sheet_index": 0,
+        "header_row": (
+            header_index + 1
+            if header_index is not None
+            else None
+        ),
+        "columns": columns,
+    }]
+
+
+# ============================================================
+# EXCEL READING
+# ============================================================
+
+def extract_excel_sheets(file_path):
+    """
+    Extract worksheet names and detected header columns
+    from an Excel workbook.
+    """
+
+    try:
+
+        workbook = pd.ExcelFile(file_path)
+
+    except Exception as exc:
+
+        raise ValueError(
+            f"Unable to open Excel workbook: {exc}"
+        ) from exc
+
+    results = []
+
+    for sheet_index, sheet_name in enumerate(workbook.sheet_names):
+
+        try:
+
+            raw_df = pd.read_excel(
+                file_path,
+                sheet_name=sheet_name,
+                header=None,
+                dtype=object,
+                nrows=HEADER_SCAN_ROWS,
+            )
+
+        except Exception as exc:
+
+            logger.warning(
+                "Failed to read sheet '%s': %s",
+                sheet_name,
+                exc,
+            )
+
+            results.append({
+                "sheet_name": sheet_name,
+                "sheet_index": sheet_index,
+                "header_row": None,
+                "columns": [],
+            })
+
+            continue
+
+        header_index = detect_header_row(raw_df)
+
+        columns = extract_columns_from_header(
+            raw_df,
+            header_index,
+        )
+
+        results.append({
+            "sheet_name": sheet_name,
+            "sheet_index": sheet_index,
+            "header_row": (
+                header_index + 1
+                if header_index is not None
+                else None
+            ),
+            "columns": columns,
+        })
+
+    return results
+
+
+# ============================================================
+# FILE STORAGE
+# ============================================================
+
+def save_upload_file(upload_file, destination):
+    """
+    Save uploaded file in chunks to prevent loading
+    the entire file into memory at once.
+
+    Returns:
+        File size in bytes.
+    """
+
+    total_size = 0
+
+    try:
+
+        with open(destination, "wb") as output_file:
+
+            while True:
+
+                chunk = upload_file.file.read(1024 * 1024)
+
+                if not chunk:
+                    break
+
+                total_size += len(chunk)
+
+                if total_size > MAX_FILE_SIZE:
+
+                    raise HTTPException(
+                        status_code=413,
+                        detail="File exceeds the maximum upload size of 50 MB.",
+                    )
+
+                output_file.write(chunk)
+
+        if total_size == 0:
+
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded file is empty.",
+            )
+
+        return total_size
+
+    except Exception:
+
+        Path(destination).unlink(missing_ok=True)
+        raise
+
+
+# ============================================================
+# UPLOAD ENDPOINT
+# ============================================================
+
+@app.post("/api/bank-reconciliation/upload")
+def upload_file(file: UploadFile = File(...)):
+
+    original_filename = file.filename or "uploaded_file"
+
+    extension = Path(original_filename).suffix.lower()
+
+    # --------------------------------------------------------
+    # Validate file extension
+    # --------------------------------------------------------
+
+    if extension not in ALLOWED_EXTENSIONS:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Only CSV, XLSX and XLS files are supported.",
+        )
+
+    upload_id = str(uuid.uuid4())
+
+    stored_filename = f"{upload_id}{extension}"
+
+    file_path = UPLOAD_DIR / stored_filename
+
+    # --------------------------------------------------------
+    # Save file
+    # --------------------------------------------------------
+
+    try:
+
+        file_size = save_upload_file(
+            file,
+            file_path,
+        )
+
+    except HTTPException:
+
+        raise
+
+    except Exception as exc:
+
+        logger.exception("File saving failed")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save uploaded file.",
+        )
+
+    # --------------------------------------------------------
+    # Extract spreadsheet structure
+    # --------------------------------------------------------
+
+    try:
+
+        if extension == ".csv":
+
+            extracted_sheets = extract_csv_columns(
+                file_path
+            )
+
+        else:
+
+            extracted_sheets = extract_excel_sheets(
+                file_path
+            )
+
+    except Exception as exc:
+
+        logger.exception(
+            "Spreadsheet extraction failed for %s",
+            original_filename,
+        )
+
+        file_path.unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not read spreadsheet: {str(exc)}",
+        )
+
+    # --------------------------------------------------------
+    # Save metadata to database
+    # --------------------------------------------------------
+
+    db = SessionLocal()
+
+    try:
+
+        uploaded_file = UploadedFile(
+            upload_id=upload_id,
+            original_filename=original_filename,
+            stored_filename=stored_filename,
+            file_type=extension.replace(".", ""),
+            file_size=file_size,
+        )
+
+        db.add(uploaded_file)
+
+        db.flush()
+
+        response_sheets = []
+
+        for sheet in extracted_sheets:
+
+            uploaded_sheet = UploadedSheet(
+                upload_id=upload_id,
+                sheet_name=sheet["sheet_name"],
+                sheet_index=sheet["sheet_index"],
+                header_row=sheet["header_row"],
+                columns_json=[
+                    col["column_name"]
+                    for col in sheet["columns"]
+                ],
+            )
+
+            db.add(uploaded_sheet)
+
+            db.flush()
+
+            for col in sheet["columns"]:
+
+                sheet_column = SheetColumn(
+                    sheet_id=uploaded_sheet.id,
+                    column_index=col["column_index"],
+                    column_name=col["column_name"],
+                )
+
+                db.add(sheet_column)
+
+            response_sheets.append({
+                "sheet_name": sheet["sheet_name"],
+                "sheet_index": sheet["sheet_index"],
+                "header_row": sheet["header_row"],
+                "columns": [
+                    col["column_name"]
+                    for col in sheet["columns"]
+                ],
+            })
+
+        # Commit all metadata in a single transaction.
+        db.commit()
+
+        return {
+            "upload_id": upload_id,
+            "filename": original_filename,
+            "stored_filename": stored_filename,
+            "file_size": file_size,
+            "sheets": response_sheets,
+            "message": "File uploaded and sheet structure saved successfully.",
+        }
+
+    except Exception as exc:
+
+        db.rollback()
+
+        file_path.unlink(missing_ok=True)
+
+        logger.exception(
+            "Database metadata insertion failed"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to store uploaded file metadata.",
+        )
+
+    finally:
+
+        db.close()
+        file.file.close()
+
+
+# ============================================================
+# GET UPLOAD DETAILS
+# ============================================================
+
+@app.get("/api/bank-reconciliation/uploads/{upload_id}")
+def get_upload_details(upload_id: str):
+
+    db = SessionLocal()
+
+    try:
+
+        uploaded_file = (
+            db.query(UploadedFile)
+            .filter(
+                UploadedFile.upload_id == upload_id
+            )
+            .first()
+        )
+
+        if uploaded_file is None:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Upload not found.",
+            )
+
+        sheets = (
+            db.query(UploadedSheet)
+            .filter(
+                UploadedSheet.upload_id == upload_id
+            )
+            .order_by(
+                UploadedSheet.sheet_index
+            )
+            .all()
+        )
+
+        return {
+            "upload_id": uploaded_file.upload_id,
+            "filename": uploaded_file.original_filename,
+            "file_type": uploaded_file.file_type,
+            "file_size": uploaded_file.file_size,
+            "sheets": [
+                {
+                    "sheet_name": sheet.sheet_name,
+                    "sheet_index": sheet.sheet_index,
+                    "header_row": sheet.header_row,
+                    "columns": sheet.columns_json,
+                }
+                for sheet in sheets
+            ],
+        }
+
+    except HTTPException:
+
+        raise
+
+    except Exception as exc:
+
+        logger.exception("Failed to retrieve upload details")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve upload details.",
+        )
+
+    finally:
+
+        db.close()
+app.include_router(reconciliation_router)
+# ============================================================
+# RECONCILIATION ENDPOINT
+# ============================================================
+
+@app.post("/api/bank-reconciliation/reconcile/{upload_id}")
+def reconcile(upload_id: str):
+
+    db = SessionLocal()
+
+    try:
+
+        uploaded_file = (
+            db.query(UploadedFile)
+            .filter(
+                UploadedFile.upload_id == upload_id
+            )
+            .first()
+        )
+
+        if uploaded_file is None:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Uploaded file not found.",
+            )
+
+        return {
+            "upload_id": upload_id,
+            "status": "metadata_extracted",
+            "message": (
+                "Upload and sheet metadata are stored. "
+                "Reconciliation logic will be added next."
+            ),
+        }
+
+    except HTTPException:
+
+        raise
+
+    except Exception as exc:
+
+        logger.exception("Reconciliation request failed")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to process reconciliation request.",
+        )
+
+    finally:
+
+        db.close()

@@ -1,0 +1,232 @@
+import React, { useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import './style.css'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+
+const FILE_ROLES = [
+  { key: 'bank_statement', label: 'Bank Statement', description: 'Bank statement for the reconciliation date' },
+  { key: 'collection_sheet', label: 'Collection File', description: 'Collection / sales receipt report' },
+  { key: 'challan_statement', label: 'Challan File', description: 'Cheque challan or deposit summary' },
+  { key: 'cig_receipt_sheet', label: 'Cigarette Receipts', description: 'Cigarette receipt register' },
+]
+
+
+function App() {
+  const fileInputRef = useRef(null)
+  const [selectedRole, setSelectedRole] = useState(FILE_ROLES[0].key)
+  const [file, setFile] = useState(null)
+  const [uploadedFiles, setUploadedFiles] = useState({})
+  const [uploading, setUploading] = useState(false)
+  const [reconciling, setReconciling] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [reconciliationResult, setReconciliationResult] = useState(null)
+
+  const allFilesUploaded = FILE_ROLES.every((role) => uploadedFiles[role.key]?.upload_id)
+  const roleInfo = FILE_ROLES.find((role) => role.key === selectedRole)
+
+
+  function handleRoleChange(event) {
+    setSelectedRole(event.target.value)
+    setFile(null)
+    setMessage('')
+    setError('')
+    setReconciliationResult(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+
+  function handleFileChange(event) {
+    setFile(event.target.files?.[0] || null)
+    setMessage('')
+    setError('')
+    setReconciliationResult(null)
+  }
+
+
+  async function handleUpload() {
+    if (!file || !selectedRole) return
+    setUploading(true)
+    setError('')
+    setMessage('')
+    setReconciliationResult(null)
+
+    const formData = new FormData()
+    formData.append('role', selectedRole)
+    formData.append('file', file)
+
+    try {
+      const response = await fetch(`${API_BASE}/api/bank-reconciliation/upload`, {
+        method: 'POST',
+        body: formData,
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Upload failed')
+
+      setUploadedFiles((previous) => ({
+        ...previous,
+        [selectedRole]: {
+          upload_id: data.upload_id,
+          filename: data.original_filename,
+          file_size: data.file_size,
+          role_label: data.role_label,
+        },
+      }))
+      setMessage(`${data.role_label || roleInfo?.label} uploaded successfully.`)
+      setFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    } catch (err) {
+      setError(err.message || 'Unable to connect to backend')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+
+  async function handleReconcile() {
+    if (!allFilesUploaded) return
+    setReconciling(true)
+    setError('')
+    setMessage('')
+
+    const uploadIds = {}
+    FILE_ROLES.forEach((role) => {
+      uploadIds[role.key] = uploadedFiles[role.key].upload_id
+    })
+
+    try {
+      const response = await fetch(`${API_BASE}/api/bank-reconciliation/reconcile-four-files`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upload_ids: uploadIds }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Reconciliation failed')
+      setReconciliationResult(data.reconciliation)
+      setMessage('Four-file reconciliation completed.')
+    } catch (err) {
+      setError(err.message || 'Reconciliation failed')
+    } finally {
+      setReconciling(false)
+    }
+  }
+
+
+  function formatAmount(value) {
+    const numericValue = Number(value || 0)
+    return numericValue.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 })
+  }
+
+
+  return (
+    <main className="page">
+      <header className="header">
+        <div className="brand-mark">A</div>
+        <div>
+          <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
+          <h1>Bank Reconciliation</h1>
+          <p className="subtitle">Upload the four required files to start reconciliation.</p>
+        </div>
+      </header>
+
+
+      <section className="panel upload-panel">
+        <h2>Upload reconciliation files</h2>
+        <p className="helper">Choose the file type first, then select and upload its matching file.</p>
+
+        <label className="field-label" htmlFor="upload-role">File type</label>
+        <select id="upload-role" className="role-select" value={selectedRole} onChange={handleRoleChange} disabled={uploading}>
+          {FILE_ROLES.map((role) => (
+            <option key={role.key} value={role.key}>{role.label}</option>
+          ))}
+        </select>
+        <p className="role-description">{roleInfo?.description}</p>
+
+        <label className="file-picker">
+          <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls" onChange={handleFileChange} />
+          <span className="file-icon">↑</span>
+          <strong>{file ? file.name : 'Choose a file or browse'}</strong>
+          <small>{file ? `${(file.size / 1024).toFixed(1)} KB selected` : 'CSV, XLSX or XLS · Maximum 50 MB'}</small>
+        </label>
+
+        <div className="actions">
+          <button className="primary" disabled={!file || uploading} onClick={handleUpload}>
+            {uploading ? 'Uploading…' : `Upload ${roleInfo?.label || 'file'}`}
+          </button>
+          <button className="secondary" disabled={!allFilesUploaded || reconciling} onClick={handleReconcile}>
+            {reconciling ? 'Reconciling…' : 'Reconcile all 4 files'}
+          </button>
+        </div>
+
+        {message && <div className="notice success">{message}</div>}
+        {error && <div className="notice error">{error}</div>}
+      </section>
+
+
+      <section className="panel uploaded-panel">
+        <div className="section-heading">
+          <div>
+            <h2>Uploaded files</h2>
+            <p className="helper">Only file names are displayed here. Spreadsheet columns are not shown.</p>
+          </div>
+          <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>
+            {FILE_ROLES.filter((role) => uploadedFiles[role.key]?.upload_id).length} / 4 uploaded
+          </span>
+        </div>
+
+
+        <div className="uploaded-list">
+          {FILE_ROLES.map((role, index) => {
+            const uploaded = uploadedFiles[role.key]
+            return (
+              <div className={`uploaded-file ${uploaded ? 'uploaded' : 'waiting'}`} key={role.key}>
+                <div className="file-status-icon">{uploaded ? '✓' : index + 1}</div>
+                <div className="uploaded-file-details">
+                  <span className="uploaded-role">{role.label}</span>
+                  <strong>{uploaded?.filename || 'Waiting for file upload'}</strong>
+                  {uploaded && <small>{(uploaded.file_size / 1024).toFixed(1)} KB</small>}
+                </div>
+                <span className={`status-label ${uploaded ? 'status-done' : 'status-pending'}`}>
+                  {uploaded ? 'Uploaded' : 'Pending'}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+
+      {reconciliationResult && (
+        <section className="panel results-panel">
+          <h2>Reconciliation summary</h2>
+          <p className="helper">Summary from the four uploaded files</p>
+          <div className="summary-grid">
+            <div className="summary-card">
+              <span>Bills processed</span>
+              <strong>{(reconciliationResult.bill_count || 0).toLocaleString('en-IN')}</strong>
+            </div>
+            <div className="summary-card">
+              <span>Document amount</span>
+              <strong>{formatAmount(reconciliationResult.totals?.document_amount)}</strong>
+            </div>
+            <div className="summary-card">
+              <span>Collected amount</span>
+              <strong>{formatAmount(reconciliationResult.totals?.amount_collected)}</strong>
+            </div>
+            <div className="summary-card">
+              <span>Outstanding balance</span>
+              <strong>{formatAmount(reconciliationResult.totals?.balance)}</strong>
+            </div>
+          </div>
+        </section>
+      )}
+
+
+      <footer>Bank Reconciliation Module · Standalone development scaffold</footer>
+    </main>
+  )
+}
+
+
+createRoot(document.getElementById('root')).render(<App />)
