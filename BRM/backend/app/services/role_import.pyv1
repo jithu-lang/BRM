@@ -1,0 +1,285 @@
+"""Role-specific spreadsheet imports and database-row adapters."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+import pandas as pd
+
+from app.db import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow
+from app.services.four_sheet_reconciliation import _frame_from_header, _read_raw_sheets, money, normalize_header
+
+
+ROLE_MODELS = {
+    "bank_statement": BankStatementRow,
+    "collection_sheet": CollectionRow,
+    "challan_statement": ChallanRow,
+    "cig_receipt_sheet": CigaretteReceiptRow,
+}
+
+ROLE_HEADERS = {
+    "bank_statement": {
+        "statement_date": ["date", "transaction date"],
+        "remarks": ["remarks", "remark"],
+        "py_no": ["py no", "py number", "payment no"],
+        "particulars": ["particulars", "particular"],
+        "credit": ["credit", "credit amount"],
+    },
+    "collection_sheet": {
+        "collection_date": ["collection date"],
+        "collection_number": ["collection number", "collection no"],
+        "collection_source": ["collection source"],
+        "collection_salesman_user": ["collection salesman user"],
+        "customer_code": ["customer code", "customer id"],
+        "customer_name": ["customer name"],
+        "beat": ["beat"],
+        "salesman_code": ["salesman code"],
+        "salesman_name": ["salesman name"],
+        "salesman_type": ["salesman type"],
+        "doc_date": ["doc date", "document date"],
+        "doc_type": ["doc type", "document type"],
+        "doc_number": ["doc number", "doc no", "document number", "document no"],
+        "manual_series_no": ["manual series no", "manual series number"],
+        "payment_mode": ["payment mode"],
+        "cash_invoice": ["cash invoice"],
+        "doc_amount": ["doc amount", "document amount"],
+        "discount_amount": ["discount amount"],
+        "collected_amount": ["collected amount"],
+        "collection_mode": ["collection mode"],
+        "retail_finance_provider": ["retail finance provider"],
+        "utr_number": ["utr number", "utr no"],
+        "total_collection_in_collection_no": ["total collection in collection no"],
+        "status": ["status"],
+        "cheque_no": ["cheque no", "cheque number"],
+        "cheque_date": ["cheque date"],
+        "bank": ["bank"],
+        "branch": ["branch"],
+        "deposited_bank": ["deposited bank"],
+        "bank_transfer_no": ["bank transfer no", "bank transfer number"],
+        "transfer_type": ["transfer type"],
+        "transfer_amount": ["transfer amount"],
+        "transfer_date": ["transfer date"],
+        "transfer_bank": ["transfer bank"],
+        "transfer_remarks": ["transfer remarks"],
+        "collection_creation_date": ["collection creation date"],
+    },
+    "challan_statement": {
+        "serial_no": ["s no", "s no.", "serial no", "serial number"],
+        "cheque_no": ["cheque no", "cheque number"],
+        "cheque_date": ["cheque date"],
+        "bank": ["bank"],
+        "cheque_amount": ["cheque amount", "amount"],
+    },
+    "cig_receipt_sheet": {
+        "vr_no": ["vr no", "vr number"],
+        "vr_date": ["vr dt", "vr date"],
+        "voucher_type": ["type", "voucher type"],
+        "ref_no": ["ref no", "reference no", "reference number"],
+        "ref_date": ["ref dt", "reference date"],
+        "code": ["code"],
+        "name": ["name"],
+        "debit": ["debit"],
+        "credit": ["credit"],
+        "vr_narration": ["vr narration", "voucher narration"],
+        "detail_narration": ["detail narration"],
+        "ins_no": ["ins no", "instrument no", "instrument number"],
+        "ins_date": ["ins dt", "ins date", "instrument date"],
+        "ins_amount": ["ins amount", "instrument amount"],
+    },
+}
+
+NUMERIC_FIELDS = {
+    "credit", "doc_amount", "discount_amount", "collected_amount",
+    "total_collection_in_collection_no", "transfer_amount", "cheque_amount",
+    "debit", "ins_amount",
+}
+DATE_FIELDS = {
+    "statement_date", "collection_date", "doc_date", "cheque_date",
+    "transfer_date", "collection_creation_date", "vr_date", "ref_date", "ins_date",
+}
+MIN_HEADER_MATCHES = {
+    "bank_statement": 4,
+    "collection_sheet": 10,
+    "challan_statement": 4,
+    "cig_receipt_sheet": 8,
+}
+
+
+def _cell_value(value: Any, field: str) -> Any:
+    if value is None or (not isinstance(value, (list, tuple, dict)) and pd.isna(value)):
+        return None
+    if field in NUMERIC_FIELDS:
+        number = money(value)
+        return None if number == 0 and str(value).strip() in {"", "-", "—"} else number
+    if field in DATE_FIELDS:
+        if isinstance(value, (datetime, date, pd.Timestamp)):
+            return pd.Timestamp(value).to_pydatetime()
+        text = str(value).strip()
+        if not text or text.lower() in {"nan", "nat", "none"}:
+            return None
+        parsed = pd.to_datetime(text, errors="coerce", dayfirst=True)
+        return None if pd.isna(parsed) else pd.Timestamp(parsed).to_pydatetime()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    text = str(value).strip()
+    return text if text and text.lower() not in {"nan", "nat", "none"} else None
+
+
+def extract_role_rows(role: str, contents: bytes, filename: str) -> list[dict]:
+    """Read rows under the role's header and return model-ready dictionaries."""
+    if role not in ROLE_MODELS:
+        raise ValueError(f"Unsupported upload role: {role}")
+    config = ROLE_HEADERS[role]
+    aliases = {field: {normalize_header(alias) for alias in values} for field, values in config.items()}
+    detected_sheets = []
+    for sheet_name, raw in _read_raw_sheets(contents, filename):
+        best_in_sheet = None
+        for header_index in range(min(50, len(raw))):
+            normalized = [normalize_header(value) for value in raw.iloc[header_index].tolist()]
+            score = sum(1 for field_aliases in aliases.values() if any(value in field_aliases for value in normalized))
+            if best_in_sheet is None or score > best_in_sheet[0]:
+                best_in_sheet = (score, sheet_name, raw, header_index)
+        if best_in_sheet and best_in_sheet[0] >= MIN_HEADER_MATCHES[role]:
+            detected_sheets.append(best_in_sheet)
+
+    if not detected_sheets:
+        raise ValueError(f"Could not find the expected {role.replace('_', ' ')} headers in {filename}.")
+
+    rows = []
+    for _, sheet_name, raw, header_index in detected_sheets:
+        frame = _frame_from_header(raw, header_index)
+        column_by_field = {}
+        normalized_columns = {column: normalize_header(column) for column in frame.columns}
+        for field, field_aliases in aliases.items():
+            column = next((name for name, normalized in normalized_columns.items() if normalized in field_aliases), None)
+            if column is not None:
+                column_by_field[field] = column
+
+        blank_columns = [
+            f"blank_{index}"
+            for index, value in enumerate(raw.iloc[header_index].tolist())
+            if value is None or pd.isna(value)
+        ]
+        for body_offset, (_, row) in enumerate(frame.iterrows(), start=1):
+            record = {
+                "sheet_name": str(sheet_name),
+                "row_number": header_index + body_offset + 1,
+            }
+            for field, column in column_by_field.items():
+                record[field] = _cell_value(row[column], field)
+            if role == "bank_statement" and blank_columns and blank_columns[0] in row.index:
+                record["extra_column"] = _cell_value(row[blank_columns[0]], "extra_column")
+            if any(value is not None for key, value in record.items() if key not in {"sheet_name", "row_number"}):
+                rows.append(record)
+    return rows
+
+
+def to_reconciliation_records(role: str, rows: list[Any]) -> list[dict]:
+    """Adapt persisted role rows to the canonical reconciliation fields."""
+    records = []
+    for row in rows:
+        if role == "bank_statement":
+            record = {
+                "transaction_date": row.statement_date,
+                "reference": row.py_no or row.remarks or row.particulars,
+                "transaction_amount": row.credit,
+                "bill_id": row.py_no,
+            }
+        elif role == "collection_sheet":
+            record = {
+                "outlet_name": row.customer_name,
+                "outlet_id": row.customer_code,
+                "salesman_name": row.salesman_name,
+                "salesman_id": row.salesman_code,
+                "bill_id": row.doc_number,
+                "bill_date": row.doc_date,
+                "document_amount": row.doc_amount,
+                "collected_amount": row.collected_amount,
+            }
+        elif role == "challan_statement":
+            record = {
+                "reference": row.cheque_no,
+                "transaction_date": row.cheque_date,
+                "transaction_amount": row.cheque_amount,
+            }
+        else:
+            cig_amounts = [row.debit, row.credit, row.ins_amount]
+            cig_amount = next((amount for amount in cig_amounts if amount is not None and amount != 0), None)
+            if cig_amount is None:
+                cig_amount = next((amount for amount in cig_amounts if amount is not None), None)
+            record = {
+                "bill_id": row.ref_no,
+                "reference": row.ref_no or row.ins_no or row.vr_no,
+                "outlet_id": row.code,
+                "outlet_name": row.name,
+                "transaction_date": row.vr_date or row.ref_date or row.ins_date,
+                "transaction_amount": cig_amount,
+            }
+        for field in ("document_amount", "collected_amount", "transaction_amount"):
+            if record.get(field) is not None:
+                record[field] = float(record[field])
+        records.append(record)
+    return records
+
+
+def collection_details_from_rows(rows: list[CollectionRow], header_row: int | None = None) -> dict:
+    """Build the existing results-table shape exclusively from stored rows."""
+    display_rows = []
+    document_totals = {}
+    collected_total = Decimal("0")
+    for row in rows:
+        document_number = row.doc_number
+        customer_code = row.customer_code
+        key = ((customer_code or "").strip().lower(), (document_number or "").strip().lower())
+        if key[1] and key not in document_totals:
+            document_totals[key] = Decimal(row.doc_amount or 0)
+        elif not key[1]:
+            document_totals[(key[0], f"__row_{row.id}")] = Decimal(row.doc_amount or 0)
+        collected_total += Decimal(row.collected_amount or 0)
+        def display_date(value):
+            if not value:
+                return None
+            parsed = pd.to_datetime(value, errors="coerce", dayfirst=True)
+            return value if pd.isna(parsed) else pd.Timestamp(parsed).strftime("%d/%m/%Y")
+
+        display_rows.append({
+            "collection_date": display_date(row.collection_date),
+            "collection_number": row.collection_number,
+            "customer_name": row.customer_name,
+            "customer_code": row.customer_code,
+            "salesman_name": row.salesman_name,
+            "salesman_code": row.salesman_code,
+            "salesman_type": row.salesman_type,
+            "document_type": row.doc_type,
+            "document_number": row.doc_number,
+            "document_amount": float(row.doc_amount or 0),
+            "collected_amount": float(row.collected_amount or 0),
+            "collection_mode": row.collection_mode,
+        })
+    document_total = sum(document_totals.values(), Decimal("0"))
+    present_fields = {
+        "collection_date": any(row.collection_date for row in rows),
+        "collection_number": any(row.collection_number for row in rows),
+        "customer_name": any(row.customer_name for row in rows),
+        "customer_code": any(row.customer_code for row in rows),
+        "salesman_name": any(row.salesman_name for row in rows),
+        "salesman_code": any(row.salesman_code for row in rows),
+        "salesman_type": any(row.salesman_type for row in rows),
+        "document_type": any(row.doc_type for row in rows),
+        "document_number": any(row.doc_number for row in rows),
+        "document_amount": any(row.doc_amount is not None for row in rows),
+        "collected_amount": any(row.collected_amount is not None for row in rows),
+        "collection_mode": any(row.collection_mode for row in rows),
+    }
+    return {
+        "sheet_name": rows[0].sheet_name if rows else None,
+        "header_row": header_row,
+        "row_count": len(display_rows),
+        "missing_columns": [field for field, present in present_fields.items() if not present],
+        "totals": {
+            "document_amount": float(round(document_total, 2)),
+            "collected_amount": float(round(collected_total, 2)),
+        },
+        "rows": display_rows,
+    }
