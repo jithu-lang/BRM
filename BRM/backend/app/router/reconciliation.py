@@ -22,7 +22,7 @@ REQUIRED_ROLES = {
 
 
 class ReconcileRequest(BaseModel):
-    upload_ids: Dict[str, str] = Field(..., min_length=4)
+    upload_ids: Dict[str, str] = Field(..., min_length=1)  # any subset of the four roles
     report_date: Optional[str] = None  # YYYY-MM-DD business date to reconcile
 
 
@@ -47,15 +47,16 @@ def _database_upload(db, upload_id: str, expected_role: str) -> dict:
 def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: Optional[dict] = None,
          redo_edit: Optional[dict] = None) -> dict:
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    missing = [role for role in REQUIRED_ROLES if not payload.upload_ids.get(role)]
-    if missing:
-        labels = ", ".join(REQUIRED_ROLES[role] for role in missing)
-        raise HTTPException(status_code=400, detail=f"Upload all required files first: {labels}.")
+    # Each file is shown under its own category even when the others are not uploaded yet.
+    present = [role for role in REQUIRED_ROLES if payload.upload_ids.get(role)]
+    if not present:
+        raise HTTPException(status_code=400, detail="Upload at least one file first.")
+    missing_roles = [role for role in REQUIRED_ROLES if role not in present]
 
     db = SessionLocal()
     try:
         selected, parsed, stored_rows = {}, {}, {}
-        for role in REQUIRED_ROLES:
+        for role in present:
             selected[role] = _database_upload(db, payload.upload_ids[role], role)
         # A source workbook may span several business dates. Its rows are
         # partitioned below, so the upload's original storage date is irrelevant.
@@ -63,18 +64,17 @@ def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: 
         if report_date is None:
             report_date = parse_report_date(None)
         for role, label in REQUIRED_ROLES.items():
+            if role not in present:  # not uploaded: empty input, shown as Pending where it is needed
+                stored_rows[role] = []
+                parsed[role] = {"file_name": "", "sheets": []}
+                continue
             upload_id = payload.upload_ids[role]
             model = ROLE_MODELS[role]
             rows = db.query(model).filter(model.upload_id == upload_id).order_by(model.id).all()
             rows = rows_for_report_date(rows, role, report_date)
             if role == "collection_sheet":
                 rows = [row for row in rows if "cheque" in str(getattr(row, "collection_mode", "") or "").strip().lower()]
-            if not rows:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"No {label} rows were stored for this upload. Re-upload the file to import rows.",
-                )
-            stored_rows[role] = rows
+            stored_rows[role] = rows  # may be empty (e.g. no cheque rows on this day)
             records = to_reconciliation_records(role, rows)
             grouped: dict[str, list[dict]] = {}
             for source_row, record in zip(rows, records):
@@ -87,16 +87,16 @@ def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: 
                 ],
             }
 
-        collection_upload_id = payload.upload_ids["collection_sheet"]
-        first_collection_sheet = stored_rows["collection_sheet"][0].sheet_name
-        sheet_info = (
-            db.query(UploadedSheet)
-            .filter(
-                UploadedSheet.upload_id == collection_upload_id,
-                UploadedSheet.sheet_name == first_collection_sheet,
+        sheet_info = None
+        if stored_rows["collection_sheet"]:
+            sheet_info = (
+                db.query(UploadedSheet)
+                .filter(
+                    UploadedSheet.upload_id == payload.upload_ids["collection_sheet"],
+                    UploadedSheet.sheet_name == stored_rows["collection_sheet"][0].sheet_name,
+                )
+                .first()
             )
-            .first()
-        )
         # Rerun re-validates the unmatched entries against the previously uploaded
         # documents (bank statement dates, challan cheque dates) held in the database.
         collection_details = collection_details_from_rows(
@@ -106,15 +106,21 @@ def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: 
             challan_rows=stored_rows["challan_statement"],
             rerun=rerun,
             cig_rows=stored_rows["cig_receipt_sheet"],
+            missing_roles=set(missing_roles),
         )
         bank_statement_details = collection_details.pop("bank_statement")
         cigarette_details = collection_details.pop("cigarette")
-        reconciliation = reconcile_four_sheets(
-            bank=parsed["bank_statement"],
-            challan=parsed["challan_statement"],
-            collection=parsed["collection_sheet"],
-            cig_receipt=parsed["cig_receipt_sheet"],
-        )
+        try:
+            reconciliation = reconcile_four_sheets(
+                bank=parsed["bank_statement"],
+                challan=parsed["challan_statement"],
+                collection=parsed["collection_sheet"],
+                cig_receipt=parsed["cig_receipt_sheet"],
+            )
+        except Exception:
+            if not missing_roles and all(stored_rows.values()):
+                raise  # a complete set must reconcile exactly as before
+            reconciliation = None  # partial upload: the four-way summary is not available yet
         result = {
             "rerun": rerun,
             "report_date": report_date.isoformat(),
@@ -126,7 +132,12 @@ def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: 
                     "role_label": REQUIRED_ROLES[role],
                     "upload_id": payload.upload_ids[role],
                 }
-                for role in REQUIRED_ROLES
+                for role in present
+            },
+            "pending": {
+                "complete": not missing_roles,
+                "missing_roles": missing_roles,
+                "missing_labels": [REQUIRED_ROLES[role] for role in missing_roles],
             },
             "collection_details": collection_details,
             "bank_statement_details": bank_statement_details,

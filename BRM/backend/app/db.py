@@ -139,7 +139,6 @@ class BankStatementRow(Base):
     # Every column of the uploaded sheet exactly as it appeared (header -> value),
     # so the Bank Statement module can show the complete original sheet.
     raw_json = Column(JSON, nullable=True)
-    value_date = _dt()
     statement_day = Column(Date, nullable=True, index=True)  # the day this row is shown under
 
 

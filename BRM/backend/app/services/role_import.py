@@ -992,8 +992,13 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
 def bank_statement_details_from_rows(
     bank_rows: list[Any], collection_rows: list[Any], particulars: dict[int, dict],
     brt_by_bank: dict[int, dict] | None = None,
+    pending: bool = False,
 ) -> dict:
-    """Every column of the uploaded bank sheet plus the linked collection number and BRT no/date."""
+    """Every column of the uploaded bank sheet plus the linked collection number and BRT no/date.
+
+    pending=True means the Collection File is not uploaded yet, so an unlinked credit is
+    "Pending" (waiting for the file) rather than "Unmatched".
+    """
     links: dict[int, list[str]] = {}
     for row in collection_rows:
         info = particulars.get(row.id) or {}
@@ -1029,7 +1034,7 @@ def bank_statement_details_from_rows(
             status = "Matched"
             matched_count += 1
         else:
-            status = "Unmatched" if credit > 0 else "—"
+            status = ("Pending" if pending else "Unmatched") if credit > 0 else "—"
         rows_out.append({
             "row_number": bank.row_number,
             "values": values,
@@ -1049,8 +1054,14 @@ def collection_details_from_rows(
     challan_rows: list[ChallanRow] | None = None,
     rerun: bool = False,
     cig_rows: list[Any] | None = None,
+    missing_roles: set[str] | None = None,
 ) -> dict:
-    """Build every module's data (collection, bank, carry forward, partial, excess) from stored rows."""
+    """Build every module's data (collection, bank, carry forward, partial, excess) from stored rows.
+
+    missing_roles lists the source files not uploaded for this date. Entries that can only be
+    matched against a missing file are marked Pending instead of Unmatched.
+    """
+    missing = set(missing_roles or ())
     # Endpoint-facing collection details contain only cheque-mode collection rows.
     rows = [row for row in rows if "cheque" in str(row.collection_mode or "").strip().lower()]
     baseline = build_bank_particulars(rows, bank_rows or [], challan_rows or [], rerun=False) if rerun else None
@@ -1059,7 +1070,20 @@ def collection_details_from_rows(
         sum(1 for rid, p in particulars.items() if p.get("matched") and not (baseline.get(rid) or {}).get("matched"))
         if baseline is not None else 0
     )
+    # Pending: a collection row whose only possible match is in a file that is not uploaded yet.
+    for info in particulars.values():
+        if info.get("matched") is False and (
+            (info.get("source") == "challan" and "challan_statement" in missing)
+            or (info.get("source") == "bank_statement" and "bank_statement" in missing)
+        ):
+            waiting = "Challan File" if info.get("source") == "challan" else "Bank Statement"
+            info.update({"matched": None, "status": "Pending", "reason": f"Waiting for the {waiting}"})
     cig = build_cig_matches(cig_rows or [], rows, bank_rows or [], rerun=rerun)
+    if "bank_statement" in missing:  # register entries are matched against the bank statement only
+        for entry in cig["entries"]:
+            if not entry["bank_matched"]:
+                entry["pending"] = True
+                entry["bank_reason"] = "Waiting for the Bank Statement"
     brt_by_bank = dict(cig["by_bank"])
     for row in rows:  # a bank row linked to a collection that has a BRT shares that BRT
         brt = cig["by_collection"].get(row.id)
@@ -1219,6 +1243,8 @@ def collection_details_from_rows(
         "rows": display_rows,
         "partially_paid": partially_paid,
         "excess": excess,
-        "bank_statement": bank_statement_details_from_rows(bank_rows or [], rows, particulars, brt_by_bank),
+        "bank_statement": bank_statement_details_from_rows(
+            bank_rows or [], rows, particulars, brt_by_bank, pending="collection_sheet" in missing,
+        ),
         "cigarette": {"entries": cig["entries"], "summary": cig["summary"]},
     }

@@ -18,7 +18,7 @@ ROLES = {
 }
 
 ROLE_DATE_FIELDS = {
-    "bank_statement": ("statement_date", "value_date"),
+    "bank_statement": ("statement_day", "statement_date", "value_date"),  # the row's own date first
     "collection_sheet": ("collection_date",),
     "challan_statement": ("cheque_date",),
     "cig_receipt_sheet": ("vr_date", "ref_date", "ins_date"),

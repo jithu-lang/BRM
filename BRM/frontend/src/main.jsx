@@ -92,7 +92,10 @@ const cigBillCell = r => (
 // Match state of a collection row: { label, tone: ok | bad | muted, reason }.
 function matchState(r) {
   const bp = r.bank_particulars
-  if (r._cig) return { label: r._cig.bank_matched ? 'Matched' : 'Unmatched', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
+  if (r._cig) {
+    if (r._cig.pending) return { label: 'Pending', tone: 'muted', reason: r._reason }
+    return { label: r._cig.bank_matched ? 'Matched' : 'Unmatched', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
+  }
   if (r._reason) return { label: 'Unmatched', tone: 'bad', reason: r._reason }
   const label = bp?.status || (bp?.matched ? 'Matched' : 'Unmatched')
   const low = String(label).toLowerCase()
@@ -115,7 +118,7 @@ function InstrumentCell({ r }) {
   let how = null
   if (r._cig) {
     if (r._cig.bank_matched && has(r._cig.transaction_no)) main = <b className="wrap">{r._cig.transaction_no}</b>
-    else if (!r._cig.bank_matched && r._reason) how = <span className="tiny bad-text">{r._reason}</span>
+    else if (!r._cig.bank_matched && r._reason) how = <span className={r._cig.pending ? 'tiny' : 'tiny bad-text'}>{r._reason}</span>
   } else if (bp?.source && bp.matched) {
     if (bp.source === 'bank_statement' && has(bp.instrument_number)) main = <b>{display(bp.instrument_number)}</b>
     else if (bp.source === 'challan') main = <b>{display(bp.reference)}</b>
@@ -192,7 +195,7 @@ const CSV_COLUMNS = [
   ['PY No', r => r.collection_number], ['BRT No', r => r._cig ? brtsOf(r).map(b => b.vr_no).join(', ') : null],
   ['BRT Date', r => r._cig ? brtsOf(r).map(b => b.vr_date).join(', ') : null],
   ['Instrument/Cheque', r => r._cig ? (r._cig.bank_matched ? r._cig.transaction_no : null) : r.bank_particulars?.matched ? (r.bank_particulars?.instrument_number || r.bank_particulars?.reference) : null],
-  ['Match Status', r => r._cig ? (r._cig.bank_matched ? 'Matched' : 'Unmatched') : r._reason ? 'Unmatched' : r.bank_particulars?.status],
+  ['Match Status', r => r._cig ? (r._cig.pending ? 'Pending' : r._cig.bank_matched ? 'Matched' : 'Unmatched') : r._reason ? 'Unmatched' : r.bank_particulars?.status],
   ['Mismatch Reason', r => r._reason || r.bank_particulars?.reason], ['Matched By', r => r.bank_particulars?.matched_by], ['Cheque No (collection file)', r => r.cheque_no],
 ]
 
@@ -547,7 +550,7 @@ function NoResult({ onGo }) {
   return (
     <section className="panel empty-state">
       <h2>Nothing to show yet</h2>
-      <p className="helper">Upload all four files and click Reconcile to fill this module.</p>
+      <p className="helper">Upload a file for this date to fill this module. The other files can follow in any order.</p>
       <button className="primary" onClick={onGo}>Go to Upload & Reconcile</button>
     </section>
   )
@@ -565,7 +568,7 @@ function buildCigRows(entries, rowById) {
     // Bill amount in the cigarette table is the register's Debit amount. When one entry covers
     // several bills each bill keeps its own amount, so totals are not counted twice.
     const debit = safeNumber(e.debit) > 0 ? e.debit : e.amount
-    const cig = { entry: i, register_row_id: e.row_id, bank_matched: Boolean(e.bank_matched), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null }
+    const cig = { entry: i, register_row_id: e.row_id, bank_matched: Boolean(e.bank_matched), pending: Boolean(e.pending), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null }
     const found = (e.collection_row_ids || []).map(id => rowById.get(id)).filter(Boolean)
     if (found.length) {
       found.forEach(r => out.push({ ...r, ...(found.length === 1 ? { document_amount: debit } : {}), brt, _reason: reason, _cig: cig }))
@@ -612,8 +615,8 @@ function App() {
   const allFilesUploaded = uploadedCount === FILE_ROLES.length
   const busy = reconciling || rerunning
   // The saved report was built from other files than the ones now stored for this date.
-  const reportStale = Boolean(result?.uploaded_files) && allFilesUploaded &&
-    FILE_ROLES.some(r => result.uploaded_files[r.key]?.upload_id !== uploadedFiles[r.key]?.upload_id)
+  const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
+    FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
 
   function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
 
@@ -736,7 +739,7 @@ function App() {
           upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label,
         }]))
         if (dateRef.current === day) setUploadedFiles(byRole)
-        if (FILE_ROLES.every(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
+        if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
       } catch { /* can retry reconciliation from the saved date */ }
     }
     setUploading(false)
@@ -768,8 +771,9 @@ function App() {
   // path: 'reconcile-four-files' (normal) or 'rerun-carry-forward' (re-validate unmatched entries)
   async function runReconcile(path, isRerun, filesOverride, dateOverride) {
     const files = filesOverride || uploadedFiles
-    if (!FILE_ROLES.every(r => files[r.key]?.upload_id) || busy) return
-    const uploadIds = Object.fromEntries(FILE_ROLES.map(r => [r.key, files[r.key].upload_id]))
+    const present = FILE_ROLES.filter(r => files[r.key]?.upload_id) // any subset of the four files
+    if (!present.length || busy) return
+    const uploadIds = Object.fromEntries(present.map(r => [r.key, files[r.key].upload_id]))
     const endpoint = `${API_BASE}/api/bank-reconciliation/${path}`
     const runDay = dateOverride || reportDate
     isRerun ? setRerunning(true) : setReconciling(true)
@@ -795,7 +799,7 @@ function App() {
         const nCollection = data.collection_details?.rerun_newly_matched ?? 0
         const nCigarette = data.cigarette_details?.summary?.rerun_newly_matched ?? 0
         const leftCollection = (data.collection_details?.rows || []).filter(isUnmatched).length
-        const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched).length
+        const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched && !e.pending).length
         const n = nCollection + nCigarette
         setMessage(`Rerun complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (collection file ${nCollection}, cigarette file ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (collection file ${leftCollection}, cigarette file ${leftCigarette}).`)
       } else {
@@ -809,16 +813,16 @@ function App() {
     }
   }
 
-  // Recover automatically when a date page is opened with four stored files
-  // but no valid report (for example after an interrupted upload session).
+  // Build the report automatically whenever a date has stored files but no valid report
+  // (first upload, a file added or deleted later, or an interrupted upload session).
   useEffect(() => {
-    if (restoring || uploading || busy || !allFilesUploaded || (result && !reportStale)) return
+    if (restoring || uploading || busy || uploadedCount === 0 || (result && !reportStale)) return
     const uploadIds = FILE_ROLES.map(role => uploadedFiles[role.key]?.upload_id || '').join('|')
     const key = `${reportDate}:${uploadIds}`
     if (autoRunKey.current === key) return
     autoRunKey.current = key
     runReconcile('reconcile-four-files', false, uploadedFiles, reportDate)
-  }, [reportDate, restoring, uploading, busy, allFilesUploaded, uploadedFiles, result, reportStale])
+  }, [reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
 
   async function saveEdit(target, chequeNo, amount) {
     const day = reportDate
@@ -901,7 +905,7 @@ function App() {
 
   const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows])
   const cigAllRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
-  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched), [cigEntries])
+  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched && !e.pending), [cigEntries])
   const cigCarryRows = useMemo(() => buildCigRows(cigCarryEntries, rowById), [cigCarryEntries, rowById])
   const collectionShown = useMemo(
     () => (cigMode === 'only' ? cigAllRows : cigMode === 'both' ? mergeBoth(rows, cigAllRows) : rows),
@@ -941,7 +945,7 @@ function App() {
 
   // "Collection at a glance" follows the collection module's switch (without / only / both).
   const dash = useMemo(() => {
-    const unmatched = r => (r._cig ? !r._cig.bank_matched : isUnmatched(r))
+    const unmatched = r => (r._cig ? (!r._cig.bank_matched && !r._cig.pending) : isUnmatched(r))
     const docs = new Map()
     collectionShown.forEach((r, i) => {
       const number = String(r.document_number ?? '').trim().toLowerCase()
@@ -970,7 +974,7 @@ function App() {
         seen.add(r._cig.entry)
         t.entries += 1
         if (r._cig.bank_matched) t.bank += 1
-        else t.mismatch += 1
+        else if (!r._cig.pending) t.mismatch += 1
         t.amount += safeNumber(r._cig.amount)
       } else {
         if (r.bank_particulars?.matched) t.bank += 1
@@ -1071,6 +1075,11 @@ function App() {
     excess: result ? excessRows.length : null,
   }
   const goUpload = () => setView('upload')
+  // Which source file each module is built from, so an empty module can say what it is waiting for.
+  const VIEW_NEEDS = { collection: 'collection_sheet', carry: 'collection_sheet', partial: 'collection_sheet', excess: 'collection_sheet', bank: 'bank_statement' }
+  const missingRoles = result?.pending?.missing_roles || []
+  const ownFileMissing = view !== 'upload' && VIEW_NEEDS[view] && missingRoles.includes(VIEW_NEEDS[view])
+    ? FILE_ROLES.find(r => r.key === VIEW_NEEDS[view])?.label : ''
 
   return (
     <DateCtx.Provider value={reportDate}>
@@ -1099,7 +1108,7 @@ function App() {
           <div className="header-copy">
             <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
             <h1>{NAV.find(n => n.key === view)?.label}</h1>
-            <p className="subtitle">{view === 'upload' ? 'Upload the four source documents, then reconcile.' : 'Results of the latest reconciliation run.'}</p>
+            <p className="subtitle">{view === 'upload' ? 'Upload any of the source documents. Each one is shown under its own category.' : 'Results of the latest reconciliation run.'}</p>
           </div>
           <div className="header-right">
             <DateFilter date={reportDate} onChange={changeDate} dates={dates} />
@@ -1114,6 +1123,13 @@ function App() {
           </span>
         </div>
         {reportStale && view !== 'upload' && !uploading && !busy && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
+
+        {view !== 'upload' && result && !restoring && ownFileMissing && (
+          <div className="notice warn">No {ownFileMissing} has been uploaded for this date, so this module is empty. Upload it on the Upload Files page.</div>
+        )}
+        {view !== 'upload' && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
+          <div className="notice warn">Showing the files uploaded so far. Waiting for: {(result.pending?.missing_labels || []).join(', ')}. Entries that need {(result.pending?.missing_labels || []).length === 1 ? 'it' : 'them'} show as Pending until {(result.pending?.missing_labels || []).length === 1 ? 'it is' : 'they are'} uploaded.</div>
+        )}
 
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
@@ -1130,7 +1146,7 @@ function App() {
               <div className="section-heading">
                 <div>
                   <h2>Upload reconciliation files</h2>
-                  <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and reconciles each date when all four source files are available. For multi-sheet collection workbooks, only the RAW sheet is imported when present.</p>
+                  <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and shows each file under its own category straight away. Matching with the other files fills in as they are uploaded. For multi-sheet collection workbooks, only the RAW sheet is imported when present.</p>
                 </div>
                 <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>{uploadedCount} of 4</span>
               </div>
@@ -1148,15 +1164,15 @@ function App() {
                   ))}
                 </ul>
               )}
-              {reconciling && <p className="helper" style={{ marginBottom: 0 }}>All four files are in — reconciling…</p>}
-              {allFilesUploaded && (!result || reportStale) && !busy && !uploading && (
+              {reconciling && <p className="helper" style={{ marginBottom: 0 }}>Reconciling the uploaded files…</p>}
+              {uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
                 <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>
                   Reconcile this date
                 </button>
               )}
               {!allFilesUploaded && uploadedCount > 0 && !uploading && (
                 <p className="helper" style={{ marginBottom: 0 }}>
-                  Still needed: {FILE_ROLES.filter(r => !uploadedFiles[r.key]).map(r => r.label).join(', ')}.
+                  Not uploaded yet (matches that need them show as Pending): {FILE_ROLES.filter(r => !uploadedFiles[r.key]).map(r => r.label).join(', ')}.
                 </p>
               )}
             </section>
