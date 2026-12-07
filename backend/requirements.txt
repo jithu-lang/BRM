@@ -1,0 +1,23 @@
+# Web
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7,<3
+
+# Database
+SQLAlchemy>=2.0,<2.1
+psycopg2-binary>=2.9
+alembic>=1.13
+
+# Spreadsheets
+pandas>=2.2
+openpyxl>=3.1
+xlrd>=2.0
+
+# Config, tokens, cache / rate limits
+python-dotenv>=1.0
+PyJWT>=2.8
+redis>=5.0        # optional at runtime: only used when REDIS_URL is set
+
+# Tests
+pytest>=8.0

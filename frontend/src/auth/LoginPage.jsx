@@ -1,0 +1,41 @@
+import React, { useState } from 'react'
+import { useAuth } from './AuthProvider'
+
+export default function LoginPage() {
+  const { login, notice } = useAuth()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!username.trim() || !password || busy) return
+    setBusy(true); setError('')
+    try { await login(username.trim(), password) }
+    catch (err) { setError(err?.message || 'Sign-in failed.'); setPassword('') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <div className="login-shell">
+      <form className="login-card" onSubmit={submit}>
+        <div className="side-brand login-brand">
+          <div className="brand-mark">A</div>
+          <div><strong>Avensons</strong><span>Bank Reconciliation</span></div>
+        </div>
+        <h1>Sign in</h1>
+        {notice && !error && <div className="notice warn">{notice}</div>}
+        {error && <div className="notice error" role="alert">{error}</div>}
+        <label className="field-label" htmlFor="login-username">Username</label>
+        <input id="login-username" className="role-select" autoComplete="username" autoFocus
+          value={username} onChange={e => setUsername(e.target.value)} />
+        <label className="field-label" htmlFor="login-password">Password</label>
+        <input id="login-password" className="role-select" type="password" autoComplete="current-password"
+          value={password} onChange={e => setPassword(e.target.value)} />
+        <button type="submit" className="primary" disabled={busy || !username.trim() || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <p className="helper">Ask an administrator if you need an account or a new password.</p>
+      </form>
+    </div>
+  )
+}

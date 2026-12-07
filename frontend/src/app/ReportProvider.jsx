@@ -1,0 +1,767 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { API_BASE, apiFetch, describeError } from '../api/client'
+import { CARRY_COLUMNS, CIG_COLUMNS, REPORT_DATE_COLUMN } from '../components/collectionColumns'
+import { DATELESS_VIEWS, FILE_ROLES, NAV } from './constants'
+import { StatusDot } from '../components/cells'
+import { brtLabel, brtsOf, display, has, isUnmatched, safeNumber } from '../lib/format'
+import { buildCigRows, mergeBoth } from '../lib/rows'
+import { editColumn } from '../components/EditEntryDialog'
+import { formatDay, todayIso, validIso } from '../lib/dates'
+import { useAuth } from '../auth/AuthProvider'
+
+// The report of the selected date: state, actions (upload, reconcile, rerun, corrections) and
+// derived table data. Pages read it with useReport().
+function initialFromUrl() {
+  try {
+    const q = new URLSearchParams(window.location.search)
+    const date = q.get('date')
+    const view = q.get('view')
+    return {
+      date: validIso(date) ? date : todayIso(),
+      view: NAV.some(n => n.key === view) ? view : 'upload',
+      scope: q.get('scope') === 'all' ? 'all' : 'date',
+    }
+  } catch { return { date: todayIso(), view: 'upload', scope: 'date' } }
+}
+
+const ReportCtx = createContext(null)
+
+export function ReportProvider({ children }) {
+  const { can } = useAuth()
+  const initial = useMemo(initialFromUrl, [])
+  const [reportDate, setReportDate] = useState(initial.date) // the date the whole page is showing
+  const [dates, setDates] = useState([]) // dates that have stored uploads / reports
+  const [restoring, setRestoring] = useState(true)
+  const [reconciledAt, setReconciledAt] = useState('')
+  const loadSeq = useRef(0)
+  const autoRunKey = useRef('')
+  const dateRef = useRef(initial.date)
+  const [view, setView] = useState(initial.view)
+  const [uploadLog, setUploadLog] = useState([]) // result of each dropped file: { id, name, status, message }
+  const [uploadedFiles, setUploadedFiles] = useState({})
+  const [uploading, setUploading] = useState(false)
+  const [deletingUpload, setDeletingUpload] = useState('')
+  const [reconciling, setReconciling] = useState(false)
+  const [rerunning, setRerunning] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [debugInfo, setDebugInfo] = useState(null)
+  const [result, setResult] = useState(null) // full reconcile response
+  const [editing, setEditing] = useState(null) // carry forward row being corrected
+  const [editSaving, setEditSaving] = useState(false)
+  const [editError, setEditError] = useState('')
+  const [cigMode, setCigMode] = useState('without') // collection module: without | only | both
+  const [cigModeCarry, setCigModeCarry] = useState('without')
+  const [cigModePartial, setCigModePartial] = useState('without')
+  // All carry forward (every report date)
+  const [allCarry, setAllCarry] = useState(null)
+  const [allCarryLoading, setAllCarryLoading] = useState(false)
+  const [rerunningAll, setRerunningAll] = useState(false)
+  const [carryScope, setCarryScope] = useState(initial.scope) // Carry forward page: 'date' (this date) | 'all' (all dates)
+  const carryAllScope = view === 'carry' && carryScope === 'all'
+
+  const uploadedCount = FILE_ROLES.filter(r => uploadedFiles[r.key]?.upload_id).length
+  const allFilesUploaded = uploadedCount === FILE_ROLES.length
+  const busy = reconciling || rerunning || rerunningAll
+  // The saved report was built from other files than the ones now stored for this date.
+  const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
+    FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
+
+  function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
+
+  const refreshDates = useCallback(async () => {
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/dates`, { cache: 'no-store' })
+      if (response.ok) setDates((await response.json()).dates || [])
+    } catch { /* the date list is a convenience; ignore */ }
+  }, [])
+
+  // Load everything stored for a date: its uploads and its saved report. Only the
+  // upload form (chosen file / document type) starts fresh; results come back as saved.
+  const loadDate = useCallback(async (day) => {
+    const seq = ++loadSeq.current
+    setRestoring(true)
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`Could not load ${day} (HTTP ${response.status}).`)
+      const data = await response.json()
+      if (seq !== loadSeq.current) return // a newer date was picked meanwhile
+      const restored = {}
+      Object.entries(data.uploads || {}).forEach(([role, up]) => {
+        restored[role] = { upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label }
+      })
+      setUploadedFiles(restored)
+      setResult(data.report || null)
+      setReconciledAt(data.reconciled_at || '')
+    } catch (err) {
+      if (seq !== loadSeq.current) return
+      setUploadedFiles({}); setResult(null); setReconciledAt('')
+      setError(err?.message || 'Could not load the saved data for this date.')
+    } finally {
+      if (seq === loadSeq.current) setRestoring(false)
+    }
+  }, [])
+
+  // Carry forward entries of every saved report date (independent of the selected date).
+  const loadAllCarry = useCallback(async (silent = false) => {
+    setAllCarryLoading(true)
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/all`, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`Could not load the carry forward entries of all dates (HTTP ${response.status}).`)
+      setAllCarry(await response.json())
+    } catch (err) {
+      if (!silent) setError(err?.message || 'Could not load the carry forward entries of all dates.')
+    } finally {
+      setAllCarryLoading(false)
+    }
+  }, [])
+
+  function changeDate(day) {
+    if (!validIso(day) || day === reportDate) return
+    dateRef.current = day
+    setReportDate(day)
+    setUploadLog([]); resetNotices()
+  }
+
+  useEffect(() => { loadDate(reportDate) }, [reportDate, loadDate])
+  useEffect(() => { refreshDates() }, [refreshDates])
+  useEffect(() => { loadAllCarry(!carryAllScope) }, [carryAllScope, loadAllCarry])
+
+  // Keep ?date= & ?view= in the address bar so a refresh returns to the same date and module.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.set('date', reportDate)
+      url.searchParams.set('view', view)
+      if (view === 'carry' && carryScope === 'all') url.searchParams.set('scope', 'all')
+      else url.searchParams.delete('scope')
+      window.history.replaceState(null, '', url)
+    } catch { /* non-browser environments */ }
+  }, [reportDate, view, carryScope])
+
+  // A file dropped outside the drop zone must not make the browser navigate away.
+  useEffect(() => {
+    const stop = e => { if (Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault() }
+    window.addEventListener('dragover', stop); window.addEventListener('drop', stop)
+    return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop) }
+  }, [])
+
+  async function parseResponse(response) {
+    const rawText = await response.text()
+    try { return { rawText, data: rawText ? JSON.parse(rawText) : {} } }
+    catch { return { rawText, data: { raw_response: rawText } } }
+  }
+
+  // Uploads are grouped by transaction date returned by the server, not the
+  // date selected when the source workbook was dropped.
+  async function processFiles(fileList) {
+    if (uploading || busy) return
+    const files = Array.from(fileList || [])
+    if (!files.length) return
+    const uploadDay = reportDate // fallback for source files without transaction dates
+    const endpoint = `${API_BASE}/api/bank-reconciliation/upload`
+    const okType = f => /\.(csv|xlsx|xls)$/i.test(f.name)
+    const stamp = Date.now()
+    let log = files.map((f, i) => ({
+      id: `${stamp}-${i}`, name: f.name,
+      status: okType(f) ? 'waiting' : 'error',
+      message: okType(f) ? 'Waiting…' : 'Only CSV, XLSX and XLS files are supported.',
+    }))
+    const show = () => { if (dateRef.current === uploadDay) setUploadLog([...log]) }
+    const patch = (i, change) => { log = log.map((item, k) => (k === i ? { ...item, ...change } : item)); show() }
+
+    setUploading(true); resetNotices(); show()
+    let stored = 0
+    const reportDays = new Set()
+    for (let i = 0; i < files.length; i += 1) {
+      if (!okType(files[i])) continue
+      patch(i, { status: 'uploading', message: 'Checking format…' })
+      const form = new FormData()
+      form.append('report_date', uploadDay)
+      form.append('file', files[i])
+      try {
+        const response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store' })
+        const { rawText, data } = await parseResponse(response)
+        if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+        if (!data.upload_id || !data.role) throw new Error('Upload response did not contain upload_id / role.')
+        ;(data.report_dates || [data.report_date || uploadDay]).forEach(day => validIso(day) && reportDays.add(day))
+        stored += 1
+        // One file can hold several documents (one per tab, or stacked in one sheet): list each one.
+        const docs = Array.isArray(data.documents) && data.documents.length ? data.documents : [data]
+        const describe = d => {
+          const where = docs.length > 1 || (d.skipped_sheets || []).length ? ` (sheet ${d.sheet_name}${(d.skipped_sheets || []).length ? `; not imported: ${d.skipped_sheets.join(', ')}` : ''})` : ''
+          return `${d.role_label} · ${Number(d.row_count || 0).toLocaleString('en-IN')} rows${where}`
+        }
+        const days = (data.report_dates || []).map(day => formatDay(day, false)).join(', ') || formatDay(uploadDay, false)
+        patch(i, { status: 'ok', role_label: docs.map(d => d.role_label).join(', '), message: `${docs.map(describe).join(' · ')} — saved for ${days}` })
+      } catch (err) {
+        patch(i, { status: 'error', message: err?.message || 'Upload failed' })
+      }
+    }
+    refreshDates()
+    if (!stored) { setUploading(false); return }
+    const orderedDays = [...reportDays].sort()
+    if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])
+    setMessage(`${stored} file${stored === 1 ? '' : 's'} saved to ${orderedDays.map(day => formatDay(day, false)).join(', ') || formatDay(uploadDay, false)}.`)
+    for (const day of orderedDays) {
+      try {
+        const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/restore/latest-uploads?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
+        if (!response.ok) continue
+        const data = await response.json()
+        const byRole = Object.fromEntries(Object.entries(data.uploads || {}).map(([role, up]) => [role, {
+          upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label,
+        }]))
+        if (dateRef.current === day) setUploadedFiles(byRole)
+        if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
+      } catch { /* can retry reconciliation from the saved date */ }
+    }
+    setUploading(false)
+    if (dateRef.current === reportDate) await loadDate(reportDate)
+  }
+
+  async function deleteUpload(uploadId) {
+    if (!uploadId || uploading || busy || deletingUpload) return
+    const day = reportDate
+    setDeletingUpload(uploadId)
+    resetNotices()
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE', cache: 'no-store',
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      refreshDates()
+      loadAllCarry(true)
+      if (dateRef.current === day) await loadDate(day)
+      const cleared = Number(data.invalidated_reports || 0)
+      setMessage(`Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. Reupload this file to rebuild the report.`)
+    } catch (err) {
+      setError(err?.message || 'Could not delete the uploaded document.')
+    } finally {
+      setDeletingUpload('')
+    }
+  }
+
+  // path: 'reconcile-four-files' (normal) or 'rerun-carry-forward' (re-validate unmatched entries)
+  async function runReconcile(path, isRerun, filesOverride, dateOverride) {
+    const files = filesOverride || uploadedFiles
+    const present = FILE_ROLES.filter(r => files[r.key]?.upload_id) // any subset of the four files
+    if (!present.length || busy) return
+    const uploadIds = Object.fromEntries(present.map(r => [r.key, files[r.key].upload_id]))
+    const endpoint = `${API_BASE}/api/bank-reconciliation/${path}`
+    const runDay = dateOverride || reportDate
+    isRerun ? setRerunning(true) : setReconciling(true)
+    resetNotices()
+    try {
+      const response = await apiFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ upload_ids: uploadIds, report_date: runDay }),
+        cache: 'no-store',
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) {
+        setDebugInfo({ endpoint, method: 'POST', upload_ids: uploadIds, httpStatus: response.status, responseBody: rawText })
+        throw new Error(describeError(data, rawText, response.status))
+      }
+      refreshDates()
+      loadAllCarry(true)
+      if (dateRef.current !== runDay) return // saved under runDay; the page is showing another date now
+      setResult(data)
+      setReconciledAt(new Date().toISOString())
+      if (!isRerun) setUploadLog([])
+      if (isRerun) {
+        const nCollection = data.collection_details?.rerun_newly_matched ?? 0
+        const nCigarette = data.cigarette_details?.summary?.rerun_newly_matched ?? 0
+        const leftCollection = (data.collection_details?.rows || []).filter(isUnmatched).length
+        const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched && !e.pending).length
+        const n = nCollection + nCigarette
+        setMessage(`Rerun complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (collection file ${nCollection}, cigarette file ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (collection file ${leftCollection}, cigarette file ${leftCigarette}).`)
+      } else {
+        setMessage(`Reconciliation completed and saved for ${formatDay(runDay, false)}.`)
+        setView('collection')
+      }
+    } catch (err) {
+      setError(err?.message || (isRerun ? 'Rerun failed' : 'Reconciliation failed'))
+    } finally {
+      isRerun ? setRerunning(false) : setReconciling(false)
+    }
+  }
+
+  // Build the report automatically whenever a date has stored files but no valid report
+  // (first upload, a file added or deleted later, or an interrupted upload session).
+  useEffect(() => {
+    if (!can.edit || restoring || uploading || busy || uploadedCount === 0 || (result && !reportStale)) return
+    const uploadIds = FILE_ROLES.map(role => uploadedFiles[role.key]?.upload_id || '').join('|')
+    const key = `${reportDate}:${uploadIds}`
+    if (autoRunKey.current === key) return
+    autoRunKey.current = key
+    runReconcile('reconcile-four-files', false, uploadedFiles, reportDate)
+  }, [can.edit, reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
+
+  async function saveEdit(target, chequeNo, amount) {
+    const fromAll = carryAllScope
+    const day = (fromAll && editing?.report_date) || reportDate // all-dates rows are saved under their own date
+    setEditSaving(true); setEditError('')
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/edit`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ report_date: day, target: target.target, row_id: target.row_id, cheque_no: chequeNo, amount }),
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      setEditing(null)
+      if (dateRef.current === day) { setResult(data); setReconciledAt(new Date().toISOString()) }
+      await loadAllCarry(true)
+      if (fromAll) {
+        setMessage(`Entry of ${formatDay(day, false)} corrected and saved. Use Rerun all to check it against every bank statement; undo is under "This date" for ${formatDay(day, false)}.`)
+        return
+      }
+      if (dateRef.current !== day) return
+      const stillThere = (data.collection_details?.rows || []).some(r => r.id === target.row_id && isUnmatched(r))
+      setMessage(target.target === 'collection' && !stillThere ? 'Entry corrected — it matched and left Carry forward.' : 'Entry corrected and saved.')
+    } catch (err) {
+      setEditError(err?.message || 'Could not save the correction.')
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  // Undo / redo of the last carry forward correction (one level each).
+  async function stepEdit(action) {
+    const day = reportDate
+    setEditSaving(true); resetNotices()
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/${action}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ report_date: day }),
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      if (dateRef.current !== day) return
+      setResult(data); setReconciledAt(new Date().toISOString()); setMessage(action === 'undo' ? 'Correction undone.' : 'Correction redone.')
+      loadAllCarry(true)
+    } catch (err) {
+      setError(err?.message || `Could not ${action} the correction.`)
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  // Rerun all: every carry forward entry of every date against all bank statements and challans.
+  async function rerunAll() {
+    if (busy || uploading) return
+    setRerunningAll(true); resetNotices()
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/rerun-all`, { method: 'POST', cache: 'no-store' })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      setAllCarry(data)
+      const o = data.rerun_all || {}
+      const nCollection = safeNumber(o.collection_matched)
+      const nCigarette = safeNumber(o.cigarette_matched)
+      const n = nCollection + nCigarette
+      const left = safeNumber(data.summary?.entries)
+      const failed = (o.failed_dates || []).map(d => formatDay(d, false)).join(', ')
+      setMessage(`Rerun all complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched against ${safeNumber(o.bank_rows_checked).toLocaleString('en-IN')} bank statement rows and ${safeNumber(o.challan_rows_checked).toLocaleString('en-IN')} challan rows of all dates (collection file ${nCollection}, cigarette file ${nCigarette}); ${left} still in carry forward across ${safeNumber(data.summary?.dates)} ${safeNumber(data.summary?.dates) === 1 ? 'date' : 'dates'}.${failed ? ` Could not rebuild the report of: ${failed}.` : ''}`)
+      refreshDates()
+      if ((o.affected_dates || []).includes(dateRef.current)) await loadDate(dateRef.current)
+    } catch (err) {
+      setError(err?.message || 'Rerun all failed')
+    } finally {
+      setRerunningAll(false)
+    }
+  }
+
+  const undoEdit = () => stepEdit('undo')
+  const redoEditAction = () => stepEdit('redo')
+
+  const details = result?.collection_details
+  const rows = Array.isArray(details?.rows) ? details.rows : []
+  const bankDetails = result?.bank_statement_details
+  const bankRows = Array.isArray(bankDetails?.rows) ? bankDetails.rows : []
+  const carryRows = useMemo(() => rows.filter(isUnmatched), [rows])
+  const lastEdit = result?.last_edit || null
+  const redoEdit = result?.redo_edit || null
+
+  // Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo on the Carry forward page. Inside a text box the browser's own
+  // undo keeps working, and nothing runs while the correction dialog is open or a save is in progress.
+  const keyActions = useRef({})
+  keyActions.current = { canEdit: can.edit, view, carryScope, result, editing, editSaving, lastEdit, redoEdit, undoEdit, redoEditAction }
+  useEffect(() => {
+    function onKey(e) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const key = e.key.toLowerCase()
+      const wantsUndo = key === 'z' && !e.shiftKey
+      const wantsRedo = key === 'y' || (key === 'z' && e.shiftKey)
+      if (!wantsUndo && !wantsRedo) return
+      const t = e.target
+      if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return
+      const a = keyActions.current
+      if (!a.canEdit || a.view !== 'carry' || a.carryScope !== 'date' || !a.result || a.editing || a.editSaving) return
+      if (wantsUndo && a.lastEdit) { e.preventDefault(); a.undoEdit() }
+      else if (wantsRedo && a.redoEdit) { e.preventDefault(); a.redoEditAction() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const carryTableColumns = useMemo(
+    () => [...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), ...(can.edit ? [editColumn(setEditing)] : [])],
+    [cigModeCarry, can.edit])
+  const partialRows = Array.isArray(details?.partially_paid) ? details.partially_paid : []
+  const excessRows = Array.isArray(details?.excess) ? details.excess : []
+  const cigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
+
+  const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows])
+  const cigAllRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
+  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched && !e.pending), [cigEntries])
+  const cigCarryRows = useMemo(() => buildCigRows(cigCarryEntries, rowById), [cigCarryEntries, rowById])
+  const collectionShown = useMemo(
+    () => (cigMode === 'only' ? cigAllRows : cigMode === 'both' ? mergeBoth(rows, cigAllRows) : rows),
+    [cigMode, rows, cigAllRows])
+  const carryShown = useMemo(
+    () => (cigModeCarry === 'only' ? cigCarryRows : cigModeCarry === 'both' ? mergeBoth(carryRows, cigCarryRows) : carryRows),
+    [cigModeCarry, carryRows, cigCarryRows])
+  // Partially paid: bills linked to a cigarette (BRT) entry vs bills that are not.
+  const partialShown = useMemo(
+    () => (cigModePartial === 'only' ? partialRows.filter(r => brtsOf(r).length)
+      : cigModePartial === 'without' ? partialRows.filter(r => !brtsOf(r).length) : partialRows),
+    [cigModePartial, partialRows])
+
+  // Carry forward strip: figures for exactly the rows the carry forward table is showing.
+  const [carryVisible, setCarryVisible] = useState(null)
+  const carryStats = useMemo(() => {
+    const visible = carryVisible?.mode === cigModeCarry ? carryVisible.rows : carryShown
+    const seen = new Set()
+    const t = { collection: 0, cigarette: 0, amount: 0 }
+    visible.forEach(r => {
+      if (r._cig) {
+        if (seen.has(r._cig.entry)) return
+        seen.add(r._cig.entry)
+        t.cigarette += 1
+        t.amount += safeNumber(r._cig.amount)
+      } else {
+        t.collection += 1
+        t.amount += safeNumber(r.collected_amount)
+      }
+    })
+    return { ...t, entries: t.collection + t.cigarette }
+  }, [carryVisible, cigModeCarry, carryShown])
+  // ---- All carry forward (every report date) ----
+  const allCarryRows = useMemo(() => (Array.isArray(allCarry?.rows) ? allCarry.rows : []), [allCarry])
+  const allCigEntries = useMemo(() => (Array.isArray(allCarry?.cigarette_entries) ? allCarry.cigarette_entries : []), [allCarry])
+  const allRowById = useMemo(
+    () => new Map([...(Array.isArray(allCarry?.linked_rows) ? allCarry.linked_rows : []), ...allCarryRows].map(r => [r.id, r])),
+    [allCarry, allCarryRows])
+  const allCigRows = useMemo(() => buildCigRows(allCigEntries, allRowById), [allCigEntries, allRowById])
+  const allShown = useMemo(
+    () => (cigModeCarry === 'only' ? allCigRows : cigModeCarry === 'both' ? mergeBoth(allCarryRows, allCigRows) : allCarryRows),
+    [cigModeCarry, allCarryRows, allCigRows])
+  const allColumns = useMemo(
+    () => [REPORT_DATE_COLUMN, ...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), ...(can.edit ? [editColumn(setEditing)] : [])],
+    [cigModeCarry, can.edit])
+  const [allVisible, setAllVisible] = useState(null)
+  const allStats = useMemo(() => {
+    const visible = allVisible?.mode === cigModeCarry ? allVisible.rows : allShown
+    const seen = new Set()
+    const days = new Set()
+    const t = { collection: 0, cigarette: 0, amount: 0, pending: 0 }
+    visible.forEach(r => {
+      if (r._cig) {
+        if (seen.has(r._cig.entry)) return
+        seen.add(r._cig.entry)
+        t.cigarette += 1
+        t.amount += safeNumber(r._cig.amount)
+        if (r._cig.pending) t.pending += 1
+      } else {
+        t.collection += 1
+        t.amount += safeNumber(r.collected_amount)
+        if (r.bank_particulars?.matched == null) t.pending += 1
+      }
+      if (r.report_date) days.add(r.report_date)
+    })
+    return { ...t, entries: t.collection + t.cigarette, dates: days.size }
+  }, [allVisible, cigModeCarry, allShown])
+  const allTotal = safeNumber(allCarry?.summary?.entries)
+
+  const rerunMatched = {
+    collection: safeNumber(details?.rerun ? details.rerun_newly_matched : 0),
+    cigarette: safeNumber(result?.rerun ? result?.cigarette_details?.summary?.rerun_newly_matched : 0),
+  }
+
+  // "Collection at a glance" follows the collection module's switch (without / only / both).
+  const dash = useMemo(() => {
+    const unmatched = r => (r._cig ? (!r._cig.bank_matched && !r._cig.pending) : isUnmatched(r))
+    const docs = new Map()
+    collectionShown.forEach((r, i) => {
+      const number = String(r.document_number ?? '').trim().toLowerCase()
+      const key = number ? `${String(r.customer_code ?? r.customer_name ?? '').trim().toLowerCase()}::${number}` : `entry:${r.id ?? i}`
+      const d = docs.get(key) || { amount: 0, bad: false }
+      if (!d.amount) d.amount = safeNumber(r.document_amount)
+      if (unmatched(r)) d.bad = true
+      docs.set(key, d)
+    })
+    const all = [...docs.values()]
+    const amount = all.reduce((t, d) => t + d.amount, 0)
+    const mismatched = all.filter(d => d.bad).length
+    return {
+      documents: all.length, mismatched, matched: all.length - mismatched, amount,
+    }
+  }, [collectionShown])
+  // Register-entry strip: numbers for exactly the rows the collection table is showing.
+  const [colVisible, setColVisible] = useState(null)
+  const cigStats = useMemo(() => {
+    const visible = colVisible?.mode === cigMode ? colVisible.rows : collectionShown
+    const seen = new Set()
+    const t = { rows: 0, entries: 0, mismatch: 0, bank: 0, amount: 0 }
+    visible.forEach(r => {
+      if (r._cig) {
+        if (seen.has(r._cig.entry)) return // one register entry can link to several collection rows
+        seen.add(r._cig.entry)
+        t.entries += 1
+        if (r._cig.bank_matched) t.bank += 1
+        else if (!r._cig.pending) t.mismatch += 1
+        t.amount += safeNumber(r._cig.amount)
+      } else {
+        if (r.bank_particulars?.matched) t.bank += 1
+        else if (isUnmatched(r)) t.mismatch += 1
+        t.amount += safeNumber(r.collected_amount)
+      }
+      t.rows += 1
+    })
+    return t
+  }, [colVisible, cigMode, collectionShown])
+  const dashCarryCount = useMemo(
+    () => (cigMode === 'only' ? cigCarryRows.length : cigMode === 'both' ? mergeBoth(carryRows, cigCarryRows).length : carryRows.length),
+    [cigMode, carryRows, cigCarryRows])
+
+  // Bank statement: the sheet's own columns first (Date / Value date folded into Remarks),
+  // then Collection No (PY / BRT) with the match dot as the last column.
+  const bankColumns = useMemo(() => {
+    const names = bankDetails?.columns || []
+    const remarksName = names.find(n => /remark/i.test(n)) || names.find(n => /narration|description|particular/i.test(n))
+    const valueDateName = names.find(n => /^value[\s_.-]*(date|dt)$/i.test(n.trim()))
+    const isDateName = n => /^((txn|tran|trans|transaction|statement|posting|post|book|booking)[\s_.-]*)?(date|dt)$/i.test(n.trim())
+    const fold = Boolean(remarksName)
+    // Hidden sheet columns: the cheque number ("Chq No" / "Cheque No") and the spare "Column2".
+    const isHidden = name => /^(chq|cheque)[\s_.-]*(no|number|num)?\.?$/i.test(name.trim()) || /^column[\s_-]*2$/i.test(name.trim())
+    const original = names
+      .filter(name => !isHidden(name))
+      .filter(name => !(fold && (name === valueDateName || isDateName(name))))
+      .map(name => {
+        if (fold && name === remarksName) {
+          const valueDate = r => (valueDateName && has(r.values?.[valueDateName]) ? String(r.values[valueDateName]) : '')
+          const remark = r => (has(r.values?.[name]) ? String(r.values[name]) : '')
+          return {
+            key: `c:${name}`, label: name,
+            text: r => [valueDate(r), remark(r)].filter(Boolean).join(' '),
+            render: r => (
+              <div className="cell">
+                {valueDate(r) && <span className="sub">{valueDate(r)}</span>}
+                {remark(r) ? <span className="wrap">{remark(r)}</span> : <span className="none">—</span>}
+              </div>
+            ),
+          }
+        }
+        return {
+          key: `c:${name}`, label: name,
+          text: r => (has(r.values?.[name]) ? String(r.values[name]) : ''),
+          render: r => (has(r.values?.[name]) ? <span className="wrap">{String(r.values[name])}</span> : <span className="none">—</span>),
+        }
+      })
+    return [
+      ...original,
+      {
+        key: 'collection_number', label: 'Collection No (PY / BRT)',
+        text: r => [r.collection_number, r.py_no, brtLabel(r.brt), r.match_status].filter(has).join(' '),
+        render: r => (
+          <div className="with-dot">
+            <StatusDot tone={r.match_status === 'Matched' ? 'ok' : r.match_status === 'Unmatched' ? 'bad' : 'muted'} label={display(r.match_status)} />
+            <div className="cell">
+              <b>{display(r.collection_number)}</b>
+              {r.brt && <span className="brt">{brtLabel(r.brt)}</span>}
+              {r.linked_by === 'py_no' && <span className="tiny">linked by PY no</span>}
+              {r.linked_by === 'carry_forward' && <span className="tiny">matched by Rerun all{(r.carry_forward_dates || []).length ? ` · entry of ${r.carry_forward_dates.map(d => formatDay(d, false)).join(', ')}` : ''}</span>}
+            </div>
+          </div>
+        ),
+      },
+    ]
+  }, [bankDetails])
+
+  const documentTotal = safeNumber(details?.totals?.document_amount)
+  const collectedTotal = safeNumber(details?.totals?.collected_amount)
+  const collectionBalance = Math.max(0, documentTotal - collectedTotal)
+  const matchedBank = details?.bank_particulars_matched ?? rows.filter(r => r.bank_particulars?.matched).length
+  const recon = result?.reconciliation
+  const reconBills = useMemo(() => (Array.isArray(recon?.bills) ? recon.bills : []), [recon])
+  const { reconciledBillCount } = useMemo(() => {
+    const bills = new Map()
+    rows.forEach(row => {
+      const documentNumber = String(row.document_number ?? '').trim().toLowerCase()
+      if (!documentNumber) return
+      const customer = String(row.customer_code ?? row.customer_name ?? '').trim().toLowerCase()
+      const key = `${customer}::${documentNumber}`
+      const bill = bills.get(key) || { documentAmount: 0, collectedAmount: 0 }
+      if (!bill.documentAmount) bill.documentAmount = safeNumber(row.document_amount)
+      bill.collectedAmount += safeNumber(row.collected_amount)
+      bills.set(key, bill)
+    })
+    const stats = [...bills.values()]
+    return { reconciledBillCount: stats.length || reconBills.length || safeNumber(recon?.bill_count) }
+  }, [rows, reconBills, recon])
+  const shownDocumentTotal = cigMode === 'without' ? documentTotal : dash.amount
+  // The ring and bar show how many of the documents in the table are reconciled (matched), not amounts.
+  const reconciledPct = dash.documents > 0 ? dash.matched / dash.documents * 100 : 0
+
+  const counts = {
+    collection: result ? rows.length : null,
+    bank: result ? bankRows.length : null,
+    carry: carryScope === 'all' ? (allCarry ? allTotal : null) : result ? carryRows.length : null,
+    partial: result ? partialRows.length : null,
+    excess: result ? excessRows.length : null,
+  }
+  const goUpload = () => setView('upload')
+  const dateScoped = !DATELESS_VIEWS.has(view) && !carryAllScope // modules that show one report date
+  // Which source file each module is built from, so an empty module can say what it is waiting for.
+  const VIEW_NEEDS = { collection: 'collection_sheet', carry: 'collection_sheet', partial: 'collection_sheet', excess: 'collection_sheet', bank: 'bank_statement' }
+  const missingRoles = result?.pending?.missing_roles || []
+  const ownFileMissing = dateScoped && VIEW_NEEDS[view] && missingRoles.includes(VIEW_NEEDS[view])
+    ? FILE_ROLES.find(r => r.key === VIEW_NEEDS[view])?.label : ''
+
+  const value = {
+    initial,
+    reportDate,
+    setReportDate,
+    dates,
+    setDates,
+    restoring,
+    setRestoring,
+    reconciledAt,
+    setReconciledAt,
+    loadSeq,
+    autoRunKey,
+    dateRef,
+    view,
+    setView,
+    uploadLog,
+    setUploadLog,
+    uploadedFiles,
+    setUploadedFiles,
+    uploading,
+    setUploading,
+    deletingUpload,
+    setDeletingUpload,
+    reconciling,
+    setReconciling,
+    rerunning,
+    setRerunning,
+    message,
+    setMessage,
+    error,
+    setError,
+    debugInfo,
+    setDebugInfo,
+    result,
+    setResult,
+    editing,
+    setEditing,
+    editSaving,
+    setEditSaving,
+    editError,
+    setEditError,
+    cigMode,
+    setCigMode,
+    cigModeCarry,
+    setCigModeCarry,
+    cigModePartial,
+    setCigModePartial,
+    allCarry,
+    setAllCarry,
+    allCarryLoading,
+    setAllCarryLoading,
+    rerunningAll,
+    setRerunningAll,
+    carryScope,
+    setCarryScope,
+    carryAllScope,
+    uploadedCount,
+    allFilesUploaded,
+    busy,
+    reportStale,
+    resetNotices,
+    refreshDates,
+    loadDate,
+    loadAllCarry,
+    changeDate,
+    parseResponse,
+    processFiles,
+    deleteUpload,
+    runReconcile,
+    saveEdit,
+    stepEdit,
+    rerunAll,
+    undoEdit,
+    redoEditAction,
+    details,
+    rows,
+    bankDetails,
+    bankRows,
+    carryRows,
+    lastEdit,
+    redoEdit,
+    keyActions,
+    carryTableColumns,
+    partialRows,
+    excessRows,
+    cigEntries,
+    rowById,
+    cigAllRows,
+    cigCarryEntries,
+    cigCarryRows,
+    collectionShown,
+    carryShown,
+    partialShown,
+    carryVisible,
+    setCarryVisible,
+    carryStats,
+    allCarryRows,
+    allCigEntries,
+    allRowById,
+    allCigRows,
+    allShown,
+    allColumns,
+    allVisible,
+    setAllVisible,
+    allStats,
+    allTotal,
+    rerunMatched,
+    dash,
+    colVisible,
+    setColVisible,
+    cigStats,
+    dashCarryCount,
+    bankColumns,
+    documentTotal,
+    collectedTotal,
+    collectionBalance,
+    matchedBank,
+    recon,
+    reconBills,
+    reconciledBillCount,
+    shownDocumentTotal,
+    reconciledPct,
+    counts,
+    goUpload,
+    dateScoped,
+    VIEW_NEEDS,
+    missingRoles,
+    ownFileMissing,
+  }
+  return <ReportCtx.Provider value={value}>{children}</ReportCtx.Provider>
+}
+
+export function useReport() {
+  const ctx = useContext(ReportCtx)
+  if (!ctx) throw new Error('useReport must be used inside <ReportProvider>')
+  return ctx
+}

@@ -1,0 +1,13 @@
+"""Imports every model so Base.metadata knows all tables (used by Alembic and scripts)."""
+from app.modules.audit.models import AuditLog  # noqa: F401
+from app.modules.auth.models import User, UserSession  # noqa: F401
+from app.modules.carry_forward.models import CarryForwardMatch  # noqa: F401
+from app.modules.reports.models import ReconciliationReport, ReportUpload  # noqa: F401
+from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow  # noqa: F401
+from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet  # noqa: F401
+
+__all__ = [
+    "AuditLog", "User", "UserSession", "CarryForwardMatch", "ReconciliationReport", "ReportUpload",
+    "BankStatementRow", "ChallanRow", "CigaretteReceiptRow", "CollectionRow",
+    "SheetColumn", "UploadDate", "UploadedFile", "UploadedSheet",
+]
