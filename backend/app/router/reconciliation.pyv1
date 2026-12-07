@@ -1,0 +1,113 @@
+"""Reconciliation endpoint for the four role-based uploads."""
+from typing import Dict
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.db import (
+    SessionLocal,
+    UploadedFile,
+    UploadedSheet,
+)
+from app.services.role_import import (
+    ROLE_MODELS,
+    collection_details_from_rows,
+    to_reconciliation_records,
+)
+
+from app.services.four_sheet_reconciliation import reconcile_four_sheets
+
+router = APIRouter(prefix="/api/bank-reconciliation", tags=["Four-file reconciliation"])
+REQUIRED_ROLES = {
+    "bank_statement": "Bank Statement",
+    "collection_sheet": "Collection File",
+    "challan_statement": "Challan File",
+    "cig_receipt_sheet": "Cigarette Receipts",
+}
+
+
+class ReconcileRequest(BaseModel):
+    upload_ids: Dict[str, str]
+
+
+def _database_upload(db, upload_id: str, expected_role: str) -> dict:
+    uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload_id).first()
+    if not uploaded_file:
+        raise HTTPException(status_code=404, detail=f"Upload ID not found in the database: {upload_id}")
+    actual_role = None
+    for role, model in ROLE_MODELS.items():
+        if db.query(model.id).filter(model.upload_id == upload_id).first():
+            actual_role = role
+            break
+    if actual_role != expected_role:
+        raise HTTPException(status_code=400, detail=f"The selected upload is not a {REQUIRED_ROLES[expected_role]} file.")
+    return {"original_filename": uploaded_file.original_filename}
+
+
+@router.post("/reconcile-four-files")
+def reconcile_four_files(payload: ReconcileRequest):
+    """Reconcile role-specific rows persisted during upload."""
+    missing = [role for role in REQUIRED_ROLES if not payload.upload_ids.get(role)]
+    if missing:
+        labels = ", ".join(REQUIRED_ROLES[r] for r in missing)
+        raise HTTPException(status_code=400, detail=f"Upload all required files first: {labels}.")
+
+    db = SessionLocal()
+    try:
+        selected, parsed, stored_rows = {}, {}, {}
+        for role, label in REQUIRED_ROLES.items():
+            selected[role] = _database_upload(db, payload.upload_ids[role], role)
+            model = ROLE_MODELS[role]
+            rows = db.query(model).filter(model.upload_id == payload.upload_ids[role]).order_by(model.id).all()
+            if not rows:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"No {label} rows are stored for this upload. Re-upload the file to import its rows into the database.",
+                )
+            stored_rows[role] = rows
+            records = to_reconciliation_records(role, rows)
+            grouped = {}
+            for source_row, record in zip(rows, records):
+                grouped.setdefault(source_row.sheet_name, []).append(record)
+            parsed[role] = {
+                "file_name": selected[role]["original_filename"],
+                "sheets": [
+                    {"sheet_name": name, "records": sheet_records, "row_count": len(sheet_records)}
+                    for name, sheet_records in grouped.items()
+                ],
+            }
+
+        collection_upload_id = payload.upload_ids["collection_sheet"]
+        collection_sheet_name = stored_rows["collection_sheet"][0].sheet_name
+        sheet_info = (
+            db.query(UploadedSheet)
+            .filter(
+                UploadedSheet.upload_id == collection_upload_id,
+                UploadedSheet.sheet_name == collection_sheet_name,
+            )
+            .first()
+        )
+        collection_details = collection_details_from_rows(
+            stored_rows["collection_sheet"],
+            header_row=sheet_info.header_row if sheet_info else None,
+        )
+        reconciliation = reconcile_four_sheets(
+            bank=parsed["bank_statement"],
+            challan=parsed["challan_statement"],
+            collection=parsed["collection_sheet"],
+            cig_receipt=parsed["cig_receipt_sheet"],
+        )
+        return {
+            "uploaded_files": {
+                role: {
+                    "file_name": selected[role]["original_filename"],
+                    "role_label": REQUIRED_ROLES[role],
+                    "upload_id": payload.upload_ids[role],
+                }
+                for role in REQUIRED_ROLES
+            },
+            "collection_details": collection_details,
+            "reconciliation": reconciliation,
+        }
+    finally:
+        db.close()

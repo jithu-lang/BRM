@@ -325,3 +325,7 @@ th.narrow { width: 70px; min-width: 70px; }
 .upload-log .log-ok { background: #edf8f2; } .upload-log .log-ok .log-icon { color: #1f9d6b; }
 .upload-log .log-error { background: #fdeeee; } .upload-log .log-error .log-icon, .upload-log .log-error .log-message { color: #b23a3a; }
 @media (max-width: 720px) { .upload-log li { grid-template-columns: 22px 1fr; } .upload-log .log-message { grid-column: 2; } }
+
+.carry-rerun-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+button.rerun.rerun-secondary { background: #fff; color: #173d31; border: 1px solid #6b9b8d; }
+button.rerun.rerun-secondary:not(:disabled):hover { background: #edf6f2; }

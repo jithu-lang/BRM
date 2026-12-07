@@ -92,7 +92,10 @@ const cigBillCell = r => (
 // Match state of a collection row: { label, tone: ok | bad | muted, reason }.
 function matchState(r) {
   const bp = r.bank_particulars
-  if (r._cig) return { label: r._cig.bank_matched ? 'Matched' : 'Unmatched', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
+  if (r._cig) {
+    if (r._cig.pending) return { label: 'Pending', tone: 'muted', reason: r._reason }
+    return { label: r._cig.bank_matched ? 'Matched' : 'Unmatched', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
+  }
   if (r._reason) return { label: 'Unmatched', tone: 'bad', reason: r._reason }
   const label = bp?.status || (bp?.matched ? 'Matched' : 'Unmatched')
   const low = String(label).toLowerCase()
@@ -115,7 +118,7 @@ function InstrumentCell({ r }) {
   let how = null
   if (r._cig) {
     if (r._cig.bank_matched && has(r._cig.transaction_no)) main = <b className="wrap">{r._cig.transaction_no}</b>
-    else if (!r._cig.bank_matched && r._reason) how = <span className="tiny bad-text">{r._reason}</span>
+    else if (!r._cig.bank_matched && r._reason) how = <span className={r._cig.pending ? 'tiny' : 'tiny bad-text'}>{r._reason}</span>
   } else if (bp?.source && bp.matched) {
     if (bp.source === 'bank_statement' && has(bp.instrument_number)) main = <b>{display(bp.instrument_number)}</b>
     else if (bp.source === 'challan') main = <b>{display(bp.reference)}</b>
@@ -192,7 +195,7 @@ const CSV_COLUMNS = [
   ['PY No', r => r.collection_number], ['BRT No', r => r._cig ? brtsOf(r).map(b => b.vr_no).join(', ') : null],
   ['BRT Date', r => r._cig ? brtsOf(r).map(b => b.vr_date).join(', ') : null],
   ['Instrument/Cheque', r => r._cig ? (r._cig.bank_matched ? r._cig.transaction_no : null) : r.bank_particulars?.matched ? (r.bank_particulars?.instrument_number || r.bank_particulars?.reference) : null],
-  ['Match Status', r => r._cig ? (r._cig.bank_matched ? 'Matched' : 'Unmatched') : r._reason ? 'Unmatched' : r.bank_particulars?.status],
+  ['Match Status', r => r._cig ? (r._cig.pending ? 'Pending' : r._cig.bank_matched ? 'Matched' : 'Unmatched') : r._reason ? 'Unmatched' : r.bank_particulars?.status],
   ['Mismatch Reason', r => r._reason || r.bank_particulars?.reason], ['Matched By', r => r.bank_particulars?.matched_by], ['Cheque No (collection file)', r => r.cheque_no],
 ]
 
@@ -205,6 +208,43 @@ const CSV_COLUMNS_WITH_SALESMAN = [
 
 // ---- Carry forward (unmatched entries): uses the base columns (no salesman insertion) ----
 const CARRY_COLUMNS = COLUMNS
+// All Dates view: which saved date an entry came from.
+const DATE_COLUMN = {
+  key: 'report_date', label: 'Report date', text: r => r._date || '',
+  render: r => <b>{formatDay(r._date, false)}</b>,
+}
+
+// All Dates uses one combined table. Imported Excel rows have Remarks/Credit;
+// reconciliation rows have the reconciliation columns. Missing values display as a dash.
+const IMPORTED_REMARKS_COLUMN = {
+  key: 'imported_remarks', label: 'Remarks',
+  text: r => String(r.remarks || ''),
+  render: r => <span>{display(r.remarks)}</span>,
+}
+const IMPORTED_CREDIT_COLUMN = {
+  key: 'imported_credit', label: 'Credit',
+  text: r => String(r.credit || ''),
+  render: r => <span className="amt">{display(r.credit)}</span>,
+}
+const allDatesColumns = base => [
+  DATE_COLUMN,
+  IMPORTED_REMARKS_COLUMN,
+  IMPORTED_CREDIT_COLUMN,
+  ...base.map(column => column.key === 'collected'
+    ? {
+        ...column,
+        render: r => has(r.collected_amount)
+          ? column.render(r)
+          : <span className="none">—</span>,
+      }
+    : column),
+]
+const ALL_CARRY_CSV_COLUMNS = [
+  ['Report Date', r => r._date],
+  ['Remarks', r => r.remarks],
+  ['Credit', r => r.credit],
+  ...CSV_COLUMNS,
+]
 
 // ---- Partially paid ----
 const refsCell = r => (
@@ -543,12 +583,13 @@ function mergeBoth(plainRows, cigRows) {
   return [...plainRows.filter(r => !linked.has(r.id)), ...cigRows]
 }
 
-function NoResult({ onGo }) {
+function NoResult({ onGo, extra }) {
   return (
     <section className="panel empty-state">
       <h2>Nothing to show yet</h2>
-      <p className="helper">Upload all four files and click Reconcile to fill this module.</p>
+      <p className="helper">Upload a file for this date to fill this module. The other files can follow in any order.</p>
       <button className="primary" onClick={onGo}>Go to Upload & Reconcile</button>
+      {extra}
     </section>
   )
 }
@@ -565,7 +606,7 @@ function buildCigRows(entries, rowById) {
     // Bill amount in the cigarette table is the register's Debit amount. When one entry covers
     // several bills each bill keeps its own amount, so totals are not counted twice.
     const debit = safeNumber(e.debit) > 0 ? e.debit : e.amount
-    const cig = { entry: i, register_row_id: e.row_id, bank_matched: Boolean(e.bank_matched), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null }
+    const cig = { entry: i, register_row_id: e.row_id, bank_matched: Boolean(e.bank_matched), pending: Boolean(e.pending), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null }
     const found = (e.collection_row_ids || []).map(id => rowById.get(id)).filter(Boolean)
     if (found.length) {
       found.forEach(r => out.push({ ...r, ...(found.length === 1 ? { document_amount: debit } : {}), brt, _reason: reason, _cig: cig }))
@@ -607,13 +648,18 @@ function App() {
   const [cigMode, setCigMode] = useState('without') // collection module: without | only | both
   const [cigModeCarry, setCigModeCarry] = useState('without')
   const [cigModePartial, setCigModePartial] = useState('without')
+  const [carryScope, setCarryScope] = useState('current') // Carry forward page: current | all dates
+  const [allCarry, setAllCarry] = useState(null) // unmatched entries of every saved date
+  const [allCarryLoading, setAllCarryLoading] = useState(false)
+  const [allCarryError, setAllCarryError] = useState('')
+  const allCarrySeq = useRef(0)
 
   const uploadedCount = FILE_ROLES.filter(r => uploadedFiles[r.key]?.upload_id).length
   const allFilesUploaded = uploadedCount === FILE_ROLES.length
   const busy = reconciling || rerunning
   // The saved report was built from other files than the ones now stored for this date.
-  const reportStale = Boolean(result?.uploaded_files) && allFilesUploaded &&
-    FILE_ROLES.some(r => result.uploaded_files[r.key]?.upload_id !== uploadedFiles[r.key]?.upload_id)
+  const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
+    FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
 
   function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
 
@@ -659,6 +705,31 @@ function App() {
 
   useEffect(() => { loadDate(reportDate) }, [reportDate, loadDate])
   useEffect(() => { refreshDates() }, [refreshDates])
+
+  // All Dates combines the independent historical Excel import and saved reconciliation reports.
+  useEffect(() => {
+    if (view !== 'carry' || carryScope !== 'all') return
+    const seq = ++allCarrySeq.current
+    setAllCarryLoading(true); setAllCarryError('')
+    fetch(`${API_BASE}/api/bank-reconciliation/carry-forward/all-sources`, { cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.detail || `Could not load Carry Forward for all dates (HTTP ${response.status}).`)
+        }
+        return response.json()
+      })
+      .then(data => {
+        if (seq === allCarrySeq.current) {
+          setAllCarry({
+            imported_entries: Array.isArray(data.imported_entries) ? data.imported_entries : [],
+            reconciliation_dates: Array.isArray(data.reconciliation_dates) ? data.reconciliation_dates : [],
+          })
+        }
+      })
+      .catch(err => { if (seq === allCarrySeq.current) setAllCarryError(err?.message || 'Could not load Carry Forward for all dates.') })
+      .finally(() => { if (seq === allCarrySeq.current) setAllCarryLoading(false) })
+  }, [view, carryScope, reconciledAt])
 
   // Keep ?date= & ?view= in the address bar so a refresh returns to the same date and module.
   useEffect(() => {
@@ -736,7 +807,7 @@ function App() {
           upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label,
         }]))
         if (dateRef.current === day) setUploadedFiles(byRole)
-        if (FILE_ROLES.every(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
+        if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
       } catch { /* can retry reconciliation from the saved date */ }
     }
     setUploading(false)
@@ -749,7 +820,7 @@ function App() {
     setDeletingUpload(uploadId)
     resetNotices()
     try {
-      const response = await fetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}`, {
+      const response = await fetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}?date=${encodeURIComponent(day)}`, {
         method: 'DELETE', cache: 'no-store',
       })
       const { rawText, data } = await parseResponse(response)
@@ -757,7 +828,15 @@ function App() {
       refreshDates()
       if (dateRef.current === day) await loadDate(day)
       const cleared = Number(data.invalidated_reports || 0)
-      setMessage(`Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. Reupload this file to rebuild the report.`)
+      const remaining = Array.isArray(data.remaining_dates) ? data.remaining_dates : []
+      const reportMessage = cleared
+        ? ` ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared.`
+        : ''
+      if (data.fully_deleted) {
+        setMessage(`The uploaded document was completely deleted.${reportMessage}`)
+      } else {
+        setMessage(`Deleted this document's data for ${formatDay(day, false)}. Data for ${remaining.map(value => formatDay(value, false)).join(', ')} remains available.${reportMessage}`)
+      }
     } catch (err) {
       setError(err?.message || 'Could not delete the uploaded document.')
     } finally {
@@ -768,8 +847,9 @@ function App() {
   // path: 'reconcile-four-files' (normal) or 'rerun-carry-forward' (re-validate unmatched entries)
   async function runReconcile(path, isRerun, filesOverride, dateOverride) {
     const files = filesOverride || uploadedFiles
-    if (!FILE_ROLES.every(r => files[r.key]?.upload_id) || busy) return
-    const uploadIds = Object.fromEntries(FILE_ROLES.map(r => [r.key, files[r.key].upload_id]))
+    const present = FILE_ROLES.filter(r => files[r.key]?.upload_id) // any subset of the four files
+    if (!present.length || busy) return
+    const uploadIds = Object.fromEntries(present.map(r => [r.key, files[r.key].upload_id]))
     const endpoint = `${API_BASE}/api/bank-reconciliation/${path}`
     const runDay = dateOverride || reportDate
     isRerun ? setRerunning(true) : setReconciling(true)
@@ -795,7 +875,7 @@ function App() {
         const nCollection = data.collection_details?.rerun_newly_matched ?? 0
         const nCigarette = data.cigarette_details?.summary?.rerun_newly_matched ?? 0
         const leftCollection = (data.collection_details?.rows || []).filter(isUnmatched).length
-        const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched).length
+        const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched && !e.pending).length
         const n = nCollection + nCigarette
         setMessage(`Rerun complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (collection file ${nCollection}, cigarette file ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (collection file ${leftCollection}, cigarette file ${leftCigarette}).`)
       } else {
@@ -809,16 +889,50 @@ function App() {
     }
   }
 
-  // Recover automatically when a date page is opened with four stored files
-  // but no valid report (for example after an interrupted upload session).
+  async function runRerunAllDates() {
+    if (busy) return
+    setRerunning(true)
+    resetNotices()
+    const endpoint = `${API_BASE}/api/bank-reconciliation/rerun-carry-forward/all`
+    try {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store' })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) {
+        setDebugInfo({ endpoint, method: 'POST', httpStatus: response.status, responseBody: rawText })
+        throw new Error(describeError(data, rawText, response.status))
+      }
+      refreshDates()
+      // Reload the selected date if it was among the dates just processed.
+      if ((data.processed || []).some(item => item.date === dateRef.current)) {
+        await loadDate(dateRef.current)
+      }
+      setReconciledAt(new Date().toISOString()) // refresh the All Dates table
+      const processed = data.processed_count ?? (data.processed || []).length
+      const skipped = data.skipped_count ?? (data.skipped || []).length
+      const failed = data.failed_count ?? (data.failed || []).length
+      const details = [
+        ...(data.skipped || []).map(item => `${item.date}: skipped (${item.reason})`),
+        ...(data.failed || []).map(item => `${item.date}: failed (${item.reason})`),
+      ]
+      setMessage(`Rerun All Dates finished: ${processed} ${processed === 1 ? 'date processed' : 'dates processed'}, ${skipped} skipped, ${failed} failed.`)
+      if (details.length) setError(details.join(' | '))
+    } catch (err) {
+      setError(err?.message || 'Rerun All Dates failed.')
+    } finally {
+      setRerunning(false)
+    }
+  }
+
+  // Build the report automatically whenever a date has stored files but no valid report
+  // (first upload, a file added or deleted later, or an interrupted upload session).
   useEffect(() => {
-    if (restoring || uploading || busy || !allFilesUploaded || (result && !reportStale)) return
+    if (restoring || uploading || busy || uploadedCount === 0 || (result && !reportStale)) return
     const uploadIds = FILE_ROLES.map(role => uploadedFiles[role.key]?.upload_id || '').join('|')
     const key = `${reportDate}:${uploadIds}`
     if (autoRunKey.current === key) return
     autoRunKey.current = key
     runReconcile('reconcile-four-files', false, uploadedFiles, reportDate)
-  }, [reportDate, restoring, uploading, busy, allFilesUploaded, uploadedFiles, result, reportStale])
+  }, [reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
 
   async function saveEdit(target, chequeNo, amount) {
     const day = reportDate
@@ -874,7 +988,7 @@ function App() {
   // Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo on the Carry forward page. Inside a text box the browser's own
   // undo keeps working, and nothing runs while the correction dialog is open or a save is in progress.
   const keyActions = useRef({})
-  keyActions.current = { view, result, editing, editSaving, lastEdit, redoEdit, undoEdit, redoEditAction }
+  keyActions.current = { view, result, editing, editSaving, lastEdit, redoEdit, undoEdit, redoEditAction, carryAll: carryScope === 'all' }
   useEffect(() => {
     function onKey(e) {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
@@ -885,30 +999,59 @@ function App() {
       const t = e.target
       if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return
       const a = keyActions.current
-      if (a.view !== 'carry' || !a.result || a.editing || a.editSaving) return
+      if (a.view !== 'carry' || a.carryAll || !a.result || a.editing || a.editSaving) return
       if (wantsUndo && a.lastEdit) { e.preventDefault(); a.undoEdit() }
       else if (wantsRedo && a.redoEdit) { e.preventDefault(); a.redoEditAction() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  const carryTableColumns = useMemo(
-    () => [...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), editColumn(setEditing)],
-    [cigModeCarry])
+  const carryAll = carryScope === 'all'
+  const carryKey = `${carryScope}-${cigModeCarry}`
+  const carryTableColumns = useMemo(() => {
+    const base = cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS
+    // All Dates is read-only; corrections remain scoped to the Current Date view.
+    return carryAll ? allDatesColumns(base) : [...base, editColumn(setEditing)]
+  }, [cigModeCarry, carryAll])
   const partialRows = Array.isArray(details?.partially_paid) ? details.partially_paid : []
   const excessRows = Array.isArray(details?.excess) ? details.excess : []
   const cigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
 
   const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows])
   const cigAllRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
-  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched), [cigEntries])
+  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched && !e.pending), [cigEntries])
   const cigCarryRows = useMemo(() => buildCigRows(cigCarryEntries, rowById), [cigCarryEntries, rowById])
   const collectionShown = useMemo(
     () => (cigMode === 'only' ? cigAllRows : cigMode === 'both' ? mergeBoth(rows, cigAllRows) : rows),
     [cigMode, rows, cigAllRows])
-  const carryShown = useMemo(
-    () => (cigModeCarry === 'only' ? cigCarryRows : cigModeCarry === 'both' ? mergeBoth(carryRows, cigCarryRows) : carryRows),
-    [cigModeCarry, carryRows, cigCarryRows])
+  // Rebuild saved reconciliation reports exactly like the original All Dates view,
+  // while keeping historical Excel-import rows in their own table.
+  const allCarryBuilt = useMemo(() => {
+    const collection = []
+    const cigarette = []
+    ;(allCarry?.reconciliation_dates || []).forEach(d => {
+      const byId = new Map([...(d.linked_rows || []), ...(d.collection_rows || [])].map(r => [r.id, r]))
+      ;(d.collection_rows || []).forEach(r => collection.push({ ...r, _date: d.date }))
+      buildCigRows(d.cigarette_entries || [], byId).forEach(r => cigarette.push({
+        ...r, _date: d.date,
+        id: typeof r.id === 'string' ? `${d.date}:${r.id}` : r.id,
+        _cig: { ...r._cig, entry: `${d.date}:${r._cig.entry}` },
+      }))
+    })
+    return { collection, cigarette }
+  }, [allCarry])
+  const allImportedRows = Array.isArray(allCarry?.imported_entries) ? allCarry.imported_entries : []
+  const carryShown = useMemo(() => {
+    const plain = carryAll ? allCarryBuilt.collection : carryRows
+    const cig = carryAll ? allCarryBuilt.cigarette : cigCarryRows
+    return cigModeCarry === 'only' ? cig : cigModeCarry === 'both' ? mergeBoth(plain, cig) : plain
+  }, [carryAll, allCarryBuilt, cigModeCarry, carryRows, cigCarryRows])
+  // One All Dates table: keep each source's original fields and fill the other
+  // source's columns with the normal display dash. No matching or report logic changes.
+  const allCarryDisplayRows = useMemo(() => [
+    ...allImportedRows.map(row => ({ ...row, _date: row.date, _source: 'imported' })),
+    ...carryShown.map(row => ({ ...row, _source: 'reconciliation' })),
+  ], [allImportedRows, carryShown])
   // Partially paid: bills linked to a cigarette (BRT) entry vs bills that are not.
   const partialShown = useMemo(
     () => (cigModePartial === 'only' ? partialRows.filter(r => brtsOf(r).length)
@@ -918,7 +1061,7 @@ function App() {
   // Carry forward strip: figures for exactly the rows the carry forward table is showing.
   const [carryVisible, setCarryVisible] = useState(null)
   const carryStats = useMemo(() => {
-    const visible = carryVisible?.mode === cigModeCarry ? carryVisible.rows : carryShown
+    const visible = carryVisible?.mode === carryKey ? carryVisible.rows : carryShown
     const seen = new Set()
     const t = { collection: 0, cigarette: 0, amount: 0 }
     visible.forEach(r => {
@@ -933,7 +1076,7 @@ function App() {
       }
     })
     return { ...t, entries: t.collection + t.cigarette }
-  }, [carryVisible, cigModeCarry, carryShown])
+  }, [carryVisible, carryKey, carryShown])
   const rerunMatched = {
     collection: safeNumber(details?.rerun ? details.rerun_newly_matched : 0),
     cigarette: safeNumber(result?.rerun ? result?.cigarette_details?.summary?.rerun_newly_matched : 0),
@@ -941,7 +1084,7 @@ function App() {
 
   // "Collection at a glance" follows the collection module's switch (without / only / both).
   const dash = useMemo(() => {
-    const unmatched = r => (r._cig ? !r._cig.bank_matched : isUnmatched(r))
+    const unmatched = r => (r._cig ? (!r._cig.bank_matched && !r._cig.pending) : isUnmatched(r))
     const docs = new Map()
     collectionShown.forEach((r, i) => {
       const number = String(r.document_number ?? '').trim().toLowerCase()
@@ -970,7 +1113,7 @@ function App() {
         seen.add(r._cig.entry)
         t.entries += 1
         if (r._cig.bank_matched) t.bank += 1
-        else t.mismatch += 1
+        else if (!r._cig.pending) t.mismatch += 1
         t.amount += safeNumber(r._cig.amount)
       } else {
         if (r.bank_particulars?.matched) t.bank += 1
@@ -1071,6 +1214,11 @@ function App() {
     excess: result ? excessRows.length : null,
   }
   const goUpload = () => setView('upload')
+  // Which source file each module is built from, so an empty module can say what it is waiting for.
+  const VIEW_NEEDS = { collection: 'collection_sheet', carry: 'collection_sheet', partial: 'collection_sheet', excess: 'collection_sheet', bank: 'bank_statement' }
+  const missingRoles = result?.pending?.missing_roles || []
+  const ownFileMissing = view !== 'upload' && VIEW_NEEDS[view] && missingRoles.includes(VIEW_NEEDS[view])
+    ? FILE_ROLES.find(r => r.key === VIEW_NEEDS[view])?.label : ''
 
   return (
     <DateCtx.Provider value={reportDate}>
@@ -1099,7 +1247,7 @@ function App() {
           <div className="header-copy">
             <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
             <h1>{NAV.find(n => n.key === view)?.label}</h1>
-            <p className="subtitle">{view === 'upload' ? 'Upload the four source documents, then reconcile.' : 'Results of the latest reconciliation run.'}</p>
+            <p className="subtitle">{view === 'upload' ? 'Upload any of the source documents. Each one is shown under its own category.' : 'Results of the latest reconciliation run.'}</p>
           </div>
           <div className="header-right">
             <DateFilter date={reportDate} onChange={changeDate} dates={dates} />
@@ -1114,6 +1262,13 @@ function App() {
           </span>
         </div>
         {reportStale && view !== 'upload' && !uploading && !busy && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
+
+        {view !== 'upload' && result && !restoring && ownFileMissing && (
+          <div className="notice warn">No {ownFileMissing} has been uploaded for this date, so this module is empty. Upload it on the Upload Files page.</div>
+        )}
+        {view !== 'upload' && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
+          <div className="notice warn">Showing the files uploaded so far. Waiting for: {(result.pending?.missing_labels || []).join(', ')}. Entries that need {(result.pending?.missing_labels || []).length === 1 ? 'it' : 'them'} show as Pending until {(result.pending?.missing_labels || []).length === 1 ? 'it is' : 'they are'} uploaded.</div>
+        )}
 
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
@@ -1130,7 +1285,7 @@ function App() {
               <div className="section-heading">
                 <div>
                   <h2>Upload reconciliation files</h2>
-                  <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and reconciles each date when all four source files are available. For multi-sheet collection workbooks, only the RAW sheet is imported when present.</p>
+                  <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and shows each file under its own category straight away. Matching with the other files fills in as they are uploaded. For multi-sheet collection workbooks, only the RAW sheet is imported when present.</p>
                 </div>
                 <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>{uploadedCount} of 4</span>
               </div>
@@ -1148,21 +1303,21 @@ function App() {
                   ))}
                 </ul>
               )}
-              {reconciling && <p className="helper" style={{ marginBottom: 0 }}>All four files are in — reconciling…</p>}
-              {allFilesUploaded && (!result || reportStale) && !busy && !uploading && (
+              {reconciling && <p className="helper" style={{ marginBottom: 0 }}>Reconciling the uploaded files…</p>}
+              {uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
                 <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>
                   Reconcile this date
                 </button>
               )}
               {!allFilesUploaded && uploadedCount > 0 && !uploading && (
                 <p className="helper" style={{ marginBottom: 0 }}>
-                  Still needed: {FILE_ROLES.filter(r => !uploadedFiles[r.key]).map(r => r.label).join(', ')}.
+                  Not uploaded yet (matches that need them show as Pending): {FILE_ROLES.filter(r => !uploadedFiles[r.key]).map(r => r.label).join(', ')}.
                 </p>
               )}
             </section>
 
             <section className="panel">
-              <div className="section-heading"><div><h2>Uploaded documents</h2><p className="helper">Delete removes that file and clears reports built from it. Other source files for the affected dates stay available.</p></div></div>
+              <div className="section-heading"><div><h2>Uploaded documents</h2><p className="helper">Delete removes this document’s data for the selected date only. The same combined file remains available for its other dates.</p></div></div>
               <div className="uploaded-list">
                 {FILE_ROLES.map((role, i) => {
                   const up = uploadedFiles[role.key]
@@ -1175,7 +1330,7 @@ function App() {
                         {up && <small>{(up.file_size / 1024).toFixed(1)} KB</small>}
                       </div>
                       <span className={`status-label ${up ? 'status-done' : 'status-pending'}`}>{up ? 'Uploaded' : 'Pending'}</span>
-                      {up && <button type="button" className="delete-upload" title={`Delete ${role.label} and clear reports built from it`} aria-label={`Delete ${role.label}`} disabled={uploading || busy || Boolean(deletingUpload)} onClick={() => deleteUpload(up.upload_id)}>
+                      {up && <button type="button" className="delete-upload" title={`Delete ${role.label} data for ${formatDay(reportDate, false)}`} aria-label={`Delete ${role.label} for this date`} disabled={uploading || busy || Boolean(deletingUpload)} onClick={() => deleteUpload(up.upload_id)}>
                         {deletingUpload === up.upload_id ? 'Deleting…' : 'Delete'}
                       </button>}
                     </div>
@@ -1186,7 +1341,7 @@ function App() {
           </>
         )}
 
-        {view !== 'upload' && !result && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}
+        {view !== 'upload' && !result && !(view === 'carry' && carryAll) && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} extra={view === 'carry' ? <button className="secondary" onClick={() => setCarryScope('all')}>View carry forward of all dates</button> : null} />)}
 
         {view === 'collection' && result && (
           <>
@@ -1295,27 +1450,45 @@ function App() {
           </section>
         )}
 
-        {view === 'carry' && result && (
+        {view === 'carry' && (result || carryAll) && (
+          <DateCtx.Provider value={carryAll ? '' : reportDate}>
           <section className="panel register-panel">
             <ModuleHeader
-              title="Carry forward"
-              subtitle="Entries of the collection file and the cigarette file that could not be matched. Rerun validates both again against the uploaded documents: collection entries by last 4 digits + dd/mm date (transfers) or cheque number + date (challans); cigarette entries by the register reference found in the bank remarks + amount + date."
+              title={carryAll ? 'Carry forward · all dates' : 'Carry forward'}
+              subtitle={carryAll ? 'Historical Carry Forward records imported from Excel and unmatched entries from saved reconciliation reports. Both sources are displayed below.' : 'Entries of the collection file and the cigarette file that could not be matched. Rerun validates both again against the uploaded documents: collection entries by last 4 digits + dd/mm date (transfers) or cheque number + date (challans); cigarette entries by the register reference found in the bank remarks + amount + date.'}
               chip={`${carryStats.entries.toLocaleString('en-IN')} unmatched`}
             />
-            <CigSwitch value={cigModeCarry} onChange={setCigModeCarry} hint={{ only: 'Showing unmatched cigarette file entries', both: 'Unmatched collection file and cigarette file entries in one table' }} />
-            {lastEdit && (
+            <div className="mode-switch-row">
+              <div className="mode-buttons" role="group" aria-label="Carry forward dates">
+                {[['current', 'Current date'], ['all', 'All dates']].map(([key, label]) => (
+                  <button key={key} type="button" aria-pressed={carryScope === key}
+                    className={`mode-btn ${carryScope === key ? 'active' : ''}`} onClick={() => setCarryScope(key)}>{label}</button>
+                ))}
+              </div>
+              <span className="switch-hint">{carryAll
+                ? (allCarryLoading ? 'Loading entries from all saved dates…' : `Loaded ${allImportedRows.length.toLocaleString('en-IN')} imported entries and ${(allCarry?.reconciliation_dates || []).length.toLocaleString('en-IN')} reconciliation dates.`)
+                : `Showing ${formatDay(reportDate, false)} only`}</span>
+            </div>
+            {carryAll && allCarryError && <div className="notice error">{allCarryError}</div>}
+            {!carryAll && <CigSwitch value={cigModeCarry} onChange={setCigModeCarry} hint={{ only: 'Showing unmatched cigarette file entries', both: 'Unmatched collection file and cigarette file entries in one table' }} />}
+            {!carryAll && lastEdit && (
               <div className="notice undo-bar">
                 <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} · {formatPlain(lastEdit.before?.amount)} → {display(lastEdit.after?.cheque_no)} · {formatPlain(lastEdit.after?.amount)}</span>
                 <button type="button" className="secondary" onClick={undoEdit} disabled={editSaving} title="Ctrl+Z">↶ Undo <kbd>Ctrl+Z</kbd></button>
               </div>
             )}
-            {!lastEdit && redoEdit && (
+            {!carryAll && !lastEdit && redoEdit && (
               <div className="notice undo-bar">
                 <span>Undid the correction of <strong>{display(redoEdit.label)}</strong>.</span>
                 <button type="button" className="secondary" onClick={redoEditAction} disabled={editSaving} title="Ctrl+Y">↷ Redo <kbd>Ctrl+Y</kbd></button>
               </div>
             )}
-            <Stats items={
+            {carryAll && <Stats items={[
+              ['Historical imported entries', allImportedRows.length.toLocaleString('en-IN')],
+              ['Reconciliation dates with carry forward', (allCarry?.reconciliation_dates || []).length.toLocaleString('en-IN')],
+              ['Reconciliation unmatched entries', carryShown.length.toLocaleString('en-IN')],
+            ]} />}
+            {!carryAll && <Stats items={(
               cigModeCarry === 'only' ? [
                 ['Unmatched cigarette entries', carryStats.cigarette.toLocaleString('en-IN')],
                 ['Debit amount', formatAmount(carryStats.amount)],
@@ -1330,16 +1503,38 @@ function App() {
                 ['Unmatched entries', carryStats.collection.toLocaleString('en-IN')],
                 ['Collected value', formatAmount(carryStats.amount)],
                 ['Matched on last rerun', rerunMatched.collection.toLocaleString('en-IN')],
-              ]} />
+              ])} />}
+            {carryAll && (
+              <ModuleHeader
+                title="Carry Forward · All Dates"
+                subtitle="Historical Excel-import records and reconciliation-generated Carry Forward entries in one table."
+                chip={`${allCarryDisplayRows.length.toLocaleString('en-IN')} total entries`}
+              />
+            )}
+            {carryAll && <CigSwitch value={cigModeCarry} onChange={setCigModeCarry} hint={{ only: 'Showing unmatched cigarette file entries from reconciliation reports', both: 'Showing unmatched collection and cigarette entries from reconciliation reports' }} />}
             <DataTable
-              key={`carry-${cigModeCarry}`} onVisibleRows={rowsNow => setCarryVisible({ mode: cigModeCarry, rows: rowsNow })}
-              columns={carryTableColumns} rows={carryShown} csvName="carry_forward.csv" csvColumns={CSV_COLUMNS}
+              key={`carry-${carryKey}`} onVisibleRows={rowsNow => setCarryVisible({ mode: carryKey, rows: rowsNow })}
+              columns={carryTableColumns} rows={carryAll ? allCarryDisplayRows : carryShown} csvName={carryAll ? "carry_forward_all_dates.csv" : "carry_forward_reconciliation.csv"}
+              csvColumns={carryAll ? ALL_CARRY_CSV_COLUMNS : CSV_COLUMNS}
               placeholder="Search carry forward entries…"
-              emptyText={carryShown.length ? 'No entries match the current filters.' : 'Nothing to carry forward — every entry is matched.'}
+              emptyText={carryAll ? 'No Carry Forward entries were found.' : carryShown.length ? 'No entries match the current filters.' : 'Nothing to carry forward — every entry is matched.'}
               minWidth={1100}
-              actions={<button className="rerun" disabled={busy || !allFilesUploaded} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun'}</button>}
+              actions={(
+                <div className="carry-rerun-actions">
+                  <button className="rerun" disabled={busy || !allFilesUploaded}
+                    onClick={() => runReconcile('rerun-carry-forward', true)}>
+                    {rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}
+                  </button>
+                  <button className="rerun rerun-secondary" disabled={busy || allCarryLoading}
+                    onClick={runRerunAllDates}>
+                    {rerunning ? 'Processing…' : '↻ Rerun All Dates'}
+                  </button>
+                </div>
+              )}
             />
+
           </section>
+          </DateCtx.Provider>
         )}
 
         {view === 'partial' && result && (

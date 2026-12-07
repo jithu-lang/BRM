@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+sqlalchemy
+psycopg[binary]
+python-dotenv
+pandas
+openpyxl
+xlrd
+pandas
+openpyxl
+xlrd
