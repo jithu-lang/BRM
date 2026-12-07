@@ -1,13 +1,21 @@
 """Four-file reconciliation endpoints backed by persisted upload rows."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Dict, Literal, Optional
-
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.db import SessionLocal, UploadedFile, UploadedSheet
-from app.services.report_store import get_report, latest_uploads_for_date, list_dates, parse_report_date, rows_for_report_date, save_report
+from app.services.report_store import (
+    daily_summaries,
+    get_report,
+    latest_uploads_for_date,
+    list_dates,
+    parse_report_date,
+    rows_for_report_date,
+    save_report,
+    summarize_report,
+)
 from app.services.role_import import ROLE_MODELS, collection_details_from_rows, to_reconciliation_records
 from app.services.four_sheet_reconciliation import reconcile_four_sheets
 
@@ -144,6 +152,8 @@ def _run(payload: ReconcileRequest, response: Response, rerun: bool, last_edit: 
             "cigarette_details": cigarette_details,
             "reconciliation": reconciliation,
         }
+        result["day_summary"] = summarize_report(result)
+
         # Persist so the report is still there after a page refresh.
         save_report(db, report_date, dict(payload.upload_ids), result)
         return result
@@ -270,13 +280,15 @@ def saved_state(response: Response, date: Optional[str] = None):
     db = SessionLocal()
     try:
         report = get_report(db, day)
+        payload = {**report.payload, "day_summary": summarize_report(report.payload)} if report else None
         return {
             "date": day.isoformat(),
             "uploads": latest_uploads_for_date(db, day),
-            "report": report.payload if report else None,
+            "report": payload,
             "reconciled_at": report.reconciled_at.isoformat() if report and report.reconciled_at else None,
             "report_upload_ids": report.upload_ids if report else None,
-        }
+            }
+
     finally:
         db.close()
 
@@ -288,6 +300,30 @@ def stored_dates(response: Response):
     db = SessionLocal()
     try:
         return {"dates": list_dates(db)}
+    finally:
+        db.close()
+
+@router.get("/weekly-summary")
+def weekly_summary(response: Response, start: str, end: Optional[str] = None):
+    """Matched / mismatched / carry-forward counts per day (feeds the weekly graph)."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+
+    first = parse_report_date(start)
+    last = parse_report_date(end) if end else first + timedelta(days=6)
+
+    if last < first or (last - first).days > 30:
+        raise HTTPException(
+            status_code=400,
+            detail="Use a date range of at most 31 days.",
+        )
+
+    db = SessionLocal()
+    try:
+        return {
+            "start": first.isoformat(),
+            "end": last.isoformat(),
+            "days": daily_summaries(db, first, last),
+        }
     finally:
         db.close()
 

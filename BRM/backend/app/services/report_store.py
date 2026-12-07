@@ -1,7 +1,7 @@
 """Date-scoped storage helpers: report dates, per-date uploads and saved reconciliation reports."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException
@@ -118,3 +118,105 @@ def list_dates(db) -> list[dict]:
         {"date": d.isoformat(), "uploads": upload_counts.get(d, 0), "has_report": d in reports}
         for d in sorted(set(upload_counts) | reports, reverse=True)
     ]
+
+
+def summarize_report(payload: Optional[dict]) -> dict:
+    """Matched / mismatched / pending bills and carry-forward rows for one saved report."""
+    payload = payload or {}
+    rows = (payload.get("collection_details") or {}).get("rows") or []
+    entries = (payload.get("cigarette_details") or {}).get("entries") or []
+    by_id = {r.get("id"): r for r in rows}
+    rank = {"matched": 0, "pending": 1, "mismatched": 2}
+
+    def row_state(row: dict) -> str:
+        info = row.get("bank_particulars") or {}
+        if info.get("matched") is True:
+            return "matched"
+        if "matched" in info and info["matched"] is None:
+            return "pending"
+        return "mismatched"
+
+    def doc_key(row: dict) -> str:
+        number = str(row.get("document_number") or "").strip().lower()
+        if not number:
+            return f"row:{row.get('id')}"
+        customer = str(row.get("customer_code") or row.get("customer_name") or "").strip().lower()
+        return f"{customer}::{number}"
+
+    docs: dict[str, str] = {}
+
+    def add(key: str, state: str) -> None:
+        if key not in docs or rank[state] > rank[docs[key]]:
+            docs[key] = state
+
+    linked: set = set()
+    carry = 0
+    carry_linked: set = set()
+
+    for index, entry in enumerate(entries):
+        found = [rid for rid in (entry.get("collection_row_ids") or []) if rid in by_id]
+
+        if entry.get("bank_matched"):
+            state = "matched"
+        elif entry.get("pending"):
+            state = "pending"
+        else:
+            state = "mismatched"
+            carry += len(found) or 1
+            carry_linked.update(found)
+
+        linked.update(found)
+
+        if found:
+            for rid in found:
+                add(doc_key(by_id[rid]), state)
+        else:
+            add(f"entry:{index}", state)
+
+    for row in rows:
+        if row.get("id") not in linked:
+            add(doc_key(row), row_state(row))
+
+        if (row.get("bank_particulars") or {}).get("matched") is False and row.get("id") not in carry_linked:
+            carry += 1
+
+    counts = {"matched": 0, "mismatched": 0, "pending": 0}
+
+    for state in docs.values():
+        counts[state] += 1
+
+    return {**counts, "carry_forward": carry, "total": len(docs)}
+
+
+def daily_summaries(db, start: date, end: date) -> list[dict]:
+    """One entry per day in [start, end]; days without a saved report have has_report=False."""
+
+    reports = {
+        r.report_date: r
+        for r in db.query(ReconciliationReport)
+        .filter(ReconciliationReport.report_date >= start, ReconciliationReport.report_date <= end)
+        .all()
+    }
+
+    days, day = [], start
+
+    while day <= end:
+        report = reports.get(day)
+
+        summary = summarize_report(report.payload) if report else {
+            "matched": 0,
+            "mismatched": 0,
+            "pending": 0,
+            "carry_forward": 0,
+            "total": 0
+        }
+
+        days.append({
+            "date": day.isoformat(),
+            "has_report": report is not None,
+            **summary
+        })
+
+        day += timedelta(days=1)
+
+    return days

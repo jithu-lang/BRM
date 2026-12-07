@@ -19,7 +19,7 @@ const FILE_ROLES = [
 ]
 
 const NAV = [
-  { key: 'upload', label: 'Upload Files', icon: '↑' },
+  { key: 'upload', label: 'Dashboard', icon: '◧' },
   { key: 'collection', label: 'Collection Details', icon: '▤' },
   { key: 'bank', label: 'Bank Statement', icon: '▦' },
   { key: 'carry', label: 'Carry Forward', icon: '↷' },
@@ -320,7 +320,39 @@ function DateFilter({ date, onChange, dates }) {
 }
 
 // Drag-and-drop (or click) target. Any number of files, in any order: each one is recognised from its headers.
-function DropZone({ disabled, busyText, onFiles }) {
+// ---------------------------------------------------------------------------
+// Dashboard: weekly trend + daily bars. Both cards are also drop targets for uploads.
+// ---------------------------------------------------------------------------
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const SAMPLE_WEEK = [
+  { matched: 70, mismatched: 20, carry: 10 }, { matched: 80, mismatched: 15, carry: 12 },
+  { matched: 75, mismatched: 25, carry: 15 }, { matched: 90, mismatched: 12, carry: 10 },
+  { matched: 85, mismatched: 18, carry: 14 }, { matched: 95, mismatched: 10, carry: 8 },
+  { matched: 88, mismatched: 14, carry: 6 },
+]
+const TREND_SERIES = [
+  { key: 'matched', label: 'Matched', cls: 'matched' },
+  { key: 'mismatched', label: 'Mismatched', cls: 'mismatch' },
+  { key: 'carry', label: 'Carry forward', cls: 'carry' },
+]
+
+// Monday..Sunday (ISO dates) of the week that contains `iso`.
+function weekOf(iso) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const offset = (new Date(y, m - 1, d).getDay() + 6) % 7
+  const start = shiftDay(iso, -offset)
+  return Array.from({ length: 7 }, (_, i) => shiftDay(start, i))
+}
+
+function niceScale(max) {
+  const raw = Math.max(max, 1) / 4
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 5, 10].map(f => f * mag).find(s => s >= raw)
+  return { step, top: step * 4 }
+}
+
+// Card that accepts dropped files (or a click on the small ↑ button).
+function DropCard({ title, subtitle, disabled, onFiles, onBrowse, className = '', children }) {
   const [dragging, setDragging] = useState(false)
   const depth = useRef(0)
   const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files')
@@ -333,16 +365,89 @@ function DropZone({ disabled, busyText, onFiles }) {
     if (!disabled && e.dataTransfer.files?.length) onFiles(Array.from(e.dataTransfer.files))
   }
   return (
-    <label
-      className={`file-picker ${dragging ? 'dragging' : ''} ${disabled ? 'disabled' : ''}`}
-      onDragEnter={enter} onDragOver={over} onDragLeave={leave} onDrop={drop}
-    >
-      <input type="file" multiple accept=".csv,.xlsx,.xls" disabled={disabled}
-        onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; if (picked.length) onFiles(picked) }} />
-      <span className="file-icon">↑</span>
-      <strong>{disabled ? busyText : dragging ? 'Drop to upload' : 'Drag & drop your files here, or browse'}</strong>
-      <small>Bank statement, collection, challan and cigarette receipt files · CSV, XLSX or XLS · any order</small>
-    </label>
+    <section className={`panel chart-card ${className} ${dragging ? 'dragging' : ''}`}
+      onDragEnter={enter} onDragOver={over} onDragLeave={leave} onDrop={drop}>
+      <div className="chart-head">
+        <div><h2>{title}</h2><p className="helper">{subtitle}</p></div>
+        <button type="button" className="icon-btn upload-nub" disabled={disabled} onClick={onBrowse}
+          aria-label="Upload files" title="Upload files, or drop them anywhere on this graph">↑</button>
+      </div>
+      {children}
+      {(dragging || disabled) && (
+        <div className="drop-overlay" aria-live="polite">
+          <span className="file-icon">↑</span>
+          <strong>{disabled ? 'Working on your files…' : 'Drop to upload'}</strong>
+          {!disabled && <small>Bank statement, collection, challan or cigarette receipt · CSV, XLSX, XLS</small>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function WeeklyTrendChart({ days, selected, onSelect }) {
+  const W = 640, H = 300, L = 44, R = 16, T = 14, B = 36
+  const values = days.flatMap(d => (d.point ? [d.point.matched, d.point.mismatched, d.point.carry] : []))
+  const { step, top } = niceScale(Math.max(0, ...values))
+  const x = i => L + (W - L - R) * (i / 6)
+  const y = v => T + (H - T - B) * (1 - v / top)
+  const ticks = [0, 1, 2, 3, 4].map(i => i * step)
+  const path = key => days.reduce((acc, d, i) => (d.point
+    ? `${acc}${acc && days[i - 1]?.point ? 'L' : 'M'}${x(i).toFixed(1)} ${y(d.point[key]).toFixed(1)} `
+    : acc), '')
+  const selIdx = days.findIndex(d => d.iso === selected)
+  return (
+    <>
+      <svg className="trend-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Weekly reconciliation trend: matched, mismatched and carry forward counts">
+        {selIdx >= 0 && <rect className="trend-sel" x={x(selIdx) - 26} y={T} width="52" height={H - T - B} rx="8" />}
+        {ticks.map(t => (
+          <g key={t}>
+            <line className="trend-grid" x1={L} x2={W - R} y1={y(t)} y2={y(t)} />
+            <text className="trend-axis" x={L - 8} y={y(t) + 4} textAnchor="end">{t}</text>
+          </g>
+        ))}
+        {TREND_SERIES.map(s => <path key={s.key} className={`trend-line ${s.cls}`} d={path(s.key)} />)}
+        {TREND_SERIES.map(s => days.map((d, i) => d.point && (
+          <circle key={`${s.key}-${i}`} className={`trend-dot ${s.cls}`} cx={x(i)} cy={y(d.point[s.key])} r="4.5">
+            <title>{`${d.label} · ${s.label}: ${d.point[s.key]}`}</title>
+          </circle>
+        )))}
+        {days.map((d, i) => (
+          <text key={d.iso} className={`trend-axis day ${d.iso === selected ? 'on' : ''}`} x={x(i)} y={H - 12} textAnchor="middle" onClick={() => onSelect(d.iso)}>{d.label}</text>
+        ))}
+      </svg>
+      <div className="trend-legend">
+        {TREND_SERIES.map(s => <span key={s.key}><i className={`legend-dot ${s.cls}`} />{s.label}</span>)}
+      </div>
+    </>
+  )
+}
+
+
+function DailyBars({ matched, mismatched, pending = 0 }) {
+  const total = matched + mismatched
+  const pct = n => (total ? Math.round(n / total * 100) : 0)
+
+  return (
+    <div className="hbars">
+      {[['Matched', matched, 'ok'], ['Mismatched', mismatched, 'bad']].map(([label, n, tone]) => (
+        <div className="hbar" key={label}>
+          <div className="hbar-head">
+            <span className={`hbar-label ${tone}`}>{label}</span>
+            <strong className={`hbar-count ${tone}`}>{n.toLocaleString('en-IN')}</strong>
+          </div>
+          <div className="hbar-track" role="img" aria-label={`${label}: ${n} (${pct(n)}%)`}>
+            <span className={`hbar-fill ${tone}`} style={{ width: `${pct(n)}%` }} />
+          </div>
+          <small>{pct(n)}% of reconciled bills</small>
+        </div>
+      ))}
+
+      {pending > 0 && (
+        <p className="hbar-note">
+          {pending.toLocaleString('en-IN')} more waiting for an uploaded file
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -551,7 +656,7 @@ function NoResult({ onGo }) {
     <section className="panel empty-state">
       <h2>Nothing to show yet</h2>
       <p className="helper">Upload a file for this date to fill this module. The other files can follow in any order.</p>
-      <button className="primary" onClick={onGo}>Go to Upload & Reconcile</button>
+      <button className="primary" onClick={onGo}>Go to Dashboard</button>
     </section>
   )
 }
@@ -586,8 +691,10 @@ function buildCigRows(entries, rowById) {
 
 function App() {
   const initial = useMemo(initialFromUrl, [])
+  const pickerRef = useRef(null)
   const [reportDate, setReportDate] = useState(initial.date) // the date the whole page is showing
   const [dates, setDates] = useState([]) // dates that have stored uploads / reports
+  const [weekTick, setWeekTick] = useState(0) // bumped whenever stored data changes
   const [restoring, setRestoring] = useState(true)
   const [reconciledAt, setReconciledAt] = useState('')
   const loadSeq = useRef(0)
@@ -621,6 +728,7 @@ function App() {
   function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
 
   const refreshDates = useCallback(async () => {
+    setWeekTick(t => t + 1)
     try {
       const response = await fetch(`${API_BASE}/api/bank-reconciliation/dates`, { cache: 'no-store' })
       if (response.ok) setDates((await response.json()).dates || [])
@@ -988,6 +1096,64 @@ function App() {
   const dashCarryCount = useMemo(
     () => (cigMode === 'only' ? cigCarryRows.length : cigMode === 'both' ? mergeBoth(carryRows, cigCarryRows).length : carryRows.length),
     [cigMode, carryRows, cigCarryRows])
+      // ---- Dashboard graphs ----
+  // Daily counts come from the report that is already loaded for the selected date.
+  const dayStats = useMemo(() => {
+    const s = result?.day_summary || {}
+    return {
+      matched: safeNumber(s.matched),
+      mismatched: safeNumber(s.mismatched),
+      pending: safeNumber(s.pending),
+      carry: safeNumber(s.carry_forward),
+    }
+  }, [result])
+
+  // Other days of the week come from a (future) backend endpoint. Until it exists the
+  // request fails quietly and the chart shows the selected day, or sample data if nothing is loaded.
+  
+const [weekly, setWeekly] = useState({ ok: false, map: {} })
+const weekDates = useMemo(() => weekOf(reportDate), [reportDate])
+const weekStart = weekDates[0]
+
+useEffect(() => {
+  let alive = true
+  const end = shiftDay(weekStart, 6)
+
+  fetch(`${API_BASE}/api/bank-reconciliation/weekly-summary?start=${weekStart}&end=${end}`, { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : Promise.reject()))
+    .then(data => {
+      if (!alive) return
+      const map = {}
+      ;(data.days || []).forEach(d => {
+        if (d.has_report && validIso(d.date)) {
+          map[d.date] = {
+            matched: safeNumber(d.matched),
+            mismatched: safeNumber(d.mismatched),
+            carry: safeNumber(d.carry_forward)
+          }
+        }
+      })
+      setWeekly({ ok: true, map })
+    })
+    .catch(() => {
+      if (alive) setWeekly({ ok: false, map: {} })
+    })
+
+  return () => { alive = false }
+}, [weekStart, reconciledAt, weekTick])
+
+const weekChart = useMemo(() => {
+  const days = weekDates.map((iso, i) => ({
+    iso,
+    label: WEEKDAYS[i],
+    point: iso === reportDate && result
+      ? dayStats
+      : weekly.map[iso] || null,
+  }))
+
+  return { days, sample: false }
+}, [weekDates, reportDate, result, dayStats, weekly])
+
 
   // Bank statement: the sheet's own columns first (Date / Value date folded into Remarks),
   // then Collection No (PY / BRT) with the match dot as the last column.
@@ -1108,7 +1274,7 @@ function App() {
           <div className="header-copy">
             <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
             <h1>{NAV.find(n => n.key === view)?.label}</h1>
-            <p className="subtitle">{view === 'upload' ? 'Upload any of the source documents. Each one is shown under its own category.' : 'Results of the latest reconciliation run.'}</p>
+            <p className="subtitle">{view === 'upload' ? 'Drop the source files onto the graphs to upload them. Each one is shown under its own category below.' : 'Results of the latest reconciliation run.'}</p>
           </div>
           <div className="header-right">
             <DateFilter date={reportDate} onChange={changeDate} dates={dates} />
@@ -1142,17 +1308,38 @@ function App() {
 
         {view === 'upload' && (
           <>
-            <section className="panel">
-              <div className="section-heading">
-                <div>
-                  <h2>Upload reconciliation files</h2>
-                  <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and shows each file under its own category straight away. Matching with the other files fills in as they are uploaded. For multi-sheet collection workbooks, only the RAW sheet is imported when present.</p>
-                </div>
-                <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>{uploadedCount} of 4</span>
+                        <input ref={pickerRef} type="file" multiple accept=".csv,.xlsx,.xls" hidden
+              onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; if (picked.length) processFiles(picked) }} />
+              <div className="dash-toolbar">
+                <button
+                type="button"
+                className="primary upload-main"
+                disabled={uploading || busy}
+                onClick={() => pickerRef.current?.click()}
+                >
+                  {uploading ? 'Uploading…' : '↑ Upload files'}
+                </button>
               </div>
 
-              <DropZone disabled={uploading || busy} busyText={uploading ? 'Uploading and checking files…' : 'Reconciling…'} onFiles={processFiles} />
+            <div className="dash-grid">
+              <DropCard className="dash-weekly" title="Weekly reconciliation trend" disabled={uploading || busy}
+                subtitle={weekChart.sample ? 'Sample counts shown until a report is loaded · click a day to open it' : `${formatDay(weekDates[0], false)} – ${formatDay(weekDates[6], false)} · click a day to open it`}
+                onFiles={processFiles} onBrowse={() => pickerRef.current?.click()}>
+                <WeeklyTrendChart days={weekChart.days} selected={reportDate} onSelect={changeDate} />
+              </DropCard>
+              <DropCard className="dash-daily" title="Daily reconciliation" disabled={uploading || busy}
+                subtitle={result ? formatDay(reportDate, false) : `${formatDay(reportDate, false)} · no reconciled data yet`}
+                onFiles={processFiles} onBrowse={() => pickerRef.current?.click()}>
+                <DailyBars 
+                matched={result ? dayStats.matched : 0}
+                mismatched={result ? dayStats.mismatched : 0}
+                pending={result ? dayStats.pending : 0}
+                />
 
+              </DropCard>
+            </div>
+
+            <div className="dash-status">
               {uploadLog.length > 0 && (
                 <ul className="upload-log" aria-live="polite">
                   {uploadLog.map(item => (
@@ -1166,16 +1353,14 @@ function App() {
               )}
               {reconciling && <p className="helper" style={{ marginBottom: 0 }}>Reconciling the uploaded files…</p>}
               {uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
-                <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>
-                  Reconcile this date
-                </button>
+                <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>Reconcile this date</button>
               )}
               {!allFilesUploaded && uploadedCount > 0 && !uploading && (
                 <p className="helper" style={{ marginBottom: 0 }}>
                   Not uploaded yet (matches that need them show as Pending): {FILE_ROLES.filter(r => !uploadedFiles[r.key]).map(r => r.label).join(', ')}.
                 </p>
               )}
-            </section>
+            </div>
 
             <section className="panel">
               <div className="section-heading"><div><h2>Uploaded documents</h2><p className="helper">Delete removes that file and clears reports built from it. Other source files for the affected dates stay available.</p></div></div>

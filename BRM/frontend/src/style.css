@@ -325,3 +325,81 @@ th.narrow { width: 70px; min-width: 70px; }
 .upload-log .log-ok { background: #edf8f2; } .upload-log .log-ok .log-icon { color: #1f9d6b; }
 .upload-log .log-error { background: #fdeeee; } .upload-log .log-error .log-icon, .upload-log .log-error .log-message { color: #b23a3a; }
 @media (max-width: 720px) { .upload-log li { grid-template-columns: 22px 1fr; } .upload-log .log-message { grid-column: 2; } }
+
+
+/* ---- Dashboard graphs (also the upload drop targets) ---- */
+:root { --c-matched: #1f9d6b; --c-mismatch: #d64545; --c-carry: #d98b2b; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; }
+.chart-card { position: relative; margin-bottom: 0; border-top: 3px solid #387d6d; padding-top: 21px; transition: .15s ease; }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.chart-head .helper { margin: 6px 0 10px; }
+.upload-nub { flex: 0 0 auto; background: #f2f8f6; }
+.chart-card.dragging { border-color: #2f8f78; background: #f2f8f6; box-shadow: 0 0 0 4px rgba(47, 143, 120, .15); }
+.drop-overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 20px; border: 2px dashed #2f8f78; border-radius: 12px; background: rgba(227, 242, 235, .92); color: #126c61; pointer-events: none; }
+.drop-overlay strong { font-size: 15px; }
+.drop-overlay small { color: #51657b; font-size: 12px; }
+
+.trend-svg { width: 100%; height: auto; display: block; }
+.trend-grid { stroke: #e3eaee; stroke-dasharray: 3 4; }
+.trend-axis { fill: #6c7d92; font-size: 12px; }
+.trend-axis.day { cursor: pointer; font-weight: 600; }
+.trend-axis.day:hover { fill: #126c61; }
+.trend-axis.day.on { fill: #126c61; font-weight: 800; }
+.trend-sel { fill: #dcefeb; opacity: .6; }
+.trend-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.trend-line.matched, .legend-dot.matched { stroke: var(--c-matched); background: var(--c-matched); }
+.trend-line.mismatch, .legend-dot.mismatch { stroke: var(--c-mismatch); background: var(--c-mismatch); }
+.trend-line.carry, .legend-dot.carry { stroke: var(--c-carry); background: var(--c-carry); }
+.trend-line { background: none; }
+.trend-dot { stroke: #fff; stroke-width: 2; }
+.trend-dot.matched { fill: var(--c-matched); }
+.trend-dot.mismatch { fill: var(--c-mismatch); }
+.trend-dot.carry { fill: var(--c-carry); }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center; margin-top: 6px; color: #51657b; font-size: 12.5px; font-weight: 600; }
+.trend-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+.hbars { display: flex; flex-direction: column; gap: 20px; margin-top: 6px; }
+.hbar-head { display: flex; justify-content: space-between; align-items: baseline; }
+.hbar-label { font-size: 15px; font-weight: 750; }
+.hbar-count { font-size: 26px; font-variant-numeric: tabular-nums; }
+.hbar-label.ok, .hbar-count.ok { color: var(--c-matched); }
+.hbar-label.bad, .hbar-count.bad { color: var(--c-mismatch); }
+.hbar-track { height: 12px; margin: 6px 0; border-radius: 8px; background: #e9f0ed; overflow: hidden; }
+.hbar-fill { display: block; height: 100%; border-radius: inherit; transition: width .35s ease; }
+.hbar-fill.ok { background: linear-gradient(90deg, #1f9d6b, #5cc79b); }
+.hbar-fill.bad { background: linear-gradient(90deg, #d64545, #ee8a82); }
+.hbar small { color: #7a8798; font-size: 12px; }
+
+.dash-status { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 18px; }
+.dash-status .upload-log { width: 100%; margin: 0; }
+@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+@media print { .upload-nub, .drop-overlay { display: none; } }
+
+
+.dash-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+.upload-main {
+  min-width: 0;
+  padding: 10px 20px;
+  font-size: 13.5px;
+}
+
+.hbar-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff7e0;
+  color: #7a5a00;
+  font-size: 12px;
+}
+
+@media print {
+  .dash-toolbar {
+    display: none;
+  }
+}
