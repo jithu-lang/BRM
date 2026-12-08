@@ -1,0 +1,78 @@
+from datetime import date as Date
+from typing import Optional
+import logging
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+
+from app.core.cache import cached_json
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.rate_limit import rate_limit
+from app.modules.auth.dependencies import admin_only, any_user, can_edit
+from app.modules.auth.service import CurrentUser
+from app.modules.uploads import service
+from app.modules.sources.repository import ROLE_MODELS
+from app.modules.uploads.models import UploadedFile, UploadedSheet
+from app.modules.uploads.parsing.readers import read_documents
+
+router = APIRouter(prefix="/api/bank-reconciliation", tags=["Uploads"])
+logger = logging.getLogger("brm.uploads")
+
+
+@router.post("/upload")
+async def upload_file(request: Request, response: Response, file: UploadFile = File(...), report_date: str = Form(...),
+                      user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")), db=Depends(get_db)):
+    name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
+    if not name.lower().endswith((".csv", ".xlsx", ".xls")):
+        raise HTTPException(status_code=400, detail="Only CSV, XLSX and XLS files are supported.")
+    content = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if len(content) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File exceeds the upload size limit.")
+    try:
+        day = Date.fromisoformat(report_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from exc
+    try:
+        documents = read_documents(content, name)
+    except Exception:
+        logger.exception("Spreadsheet parsing failed (reference %s)", getattr(request.state, "request_id", "-"))
+        raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
+    response.headers["Cache-Control"] = "no-store"
+    return service.store_upload(db, user, name, content, day, documents)
+
+
+@router.get("/restore/latest-uploads")
+def latest_uploads(request: Request, date: str, _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")), db=Depends(get_db)):
+    try:
+        day = Date.fromisoformat(date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from exc
+    return cached_json(request, f"uploads:{day}", lambda: {"date": day.isoformat(), "uploads": service.latest_uploads_for_date(db, day)})
+
+
+@router.get("/uploads/{upload_id}")
+def upload_detail(upload_id: str, _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")), db=Depends(get_db)):
+    upload = db.query(UploadedFile).filter(UploadedFile.upload_id == upload_id).first()
+    if upload is None:
+        raise HTTPException(status_code=404, detail="Upload not found.")
+    sheets = db.query(UploadedSheet).filter(UploadedSheet.upload_id == upload_id).all()
+    row_model = ROLE_MODELS.get(upload.role)
+    details = []
+    for sheet in sheets:
+        row_count = db.query(row_model.id).filter(row_model.upload_id == upload_id,
+                                                   row_model.sheet_name == sheet.sheet_name).count() if row_model else 0
+        details.append({"sheet_name": sheet.sheet_name, "header_row": sheet.header_row, "row_count": row_count})
+    return {"upload_id": upload.upload_id, "file_name": upload.original_filename, "file_size": upload.file_size,
+            "role": upload.role, "sheets": details}
+
+
+@router.delete("/uploads/{upload_id}")
+def remove_upload(upload_id: str, date: Optional[str] = None, user: CurrentUser = Depends(admin_only),
+                  __=Depends(rate_limit("delete_upload")), db=Depends(get_db)):
+    day = None
+    if date:
+        try:
+            day = Date.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
+    return service.delete_upload(db, user, upload_id, day)

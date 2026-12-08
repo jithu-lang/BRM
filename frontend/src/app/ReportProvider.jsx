@@ -26,6 +26,17 @@ function initialFromUrl() {
 
 const ReportCtx = createContext(null)
 
+function carryRowCount(rows) {
+  const seenCigaretteEntries = new Set()
+  return rows.reduce((count, row) => {
+    if (!row._cig) return count + 1
+    const entry = row._cig.entry
+    if (seenCigaretteEntries.has(entry)) return count
+    seenCigaretteEntries.add(entry)
+    return count + 1
+  }, 0)
+}
+
 export function ReportProvider({ children }) {
   const { can } = useAuth()
   const initial = useMemo(initialFromUrl, [])
@@ -45,7 +56,6 @@ export function ReportProvider({ children }) {
   const [rerunning, setRerunning] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [debugInfo, setDebugInfo] = useState(null)
   const [result, setResult] = useState(null) // full reconcile response
   const [editing, setEditing] = useState(null) // carry forward row being corrected
   const [editSaving, setEditSaving] = useState(false)
@@ -67,7 +77,7 @@ export function ReportProvider({ children }) {
   const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
     FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
 
-  function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
+  function resetNotices() { setMessage(''); setError('') }
 
   const refreshDates = useCallback(async () => {
     try {
@@ -125,7 +135,7 @@ export function ReportProvider({ children }) {
 
   useEffect(() => { loadDate(reportDate) }, [reportDate, loadDate])
   useEffect(() => { refreshDates() }, [refreshDates])
-  useEffect(() => { loadAllCarry(!carryAllScope) }, [carryAllScope, loadAllCarry])
+  useEffect(() => { loadAllCarry(!carryAllScope) }, [carryAllScope, loadAllCarry, reconciledAt])
 
   // Keep ?date= & ?view= in the address bar so a refresh returns to the same date and module.
   useEffect(() => {
@@ -225,7 +235,7 @@ export function ReportProvider({ children }) {
     setDeletingUpload(uploadId)
     resetNotices()
     try {
-      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}`, {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}?date=${encodeURIComponent(day)}`, {
         method: 'DELETE', cache: 'no-store',
       })
       const { rawText, data } = await parseResponse(response)
@@ -234,7 +244,10 @@ export function ReportProvider({ children }) {
       loadAllCarry(true)
       if (dateRef.current === day) await loadDate(day)
       const cleared = Number(data.invalidated_reports || 0)
-      setMessage(`Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. Reupload this file to rebuild the report.`)
+      const remaining = Array.isArray(data.remaining_dates) ? data.remaining_dates : []
+      setMessage(data.fully_deleted
+        ? `Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}.`
+        : `Records for ${formatDay(day, false)} were deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. The file remains for ${remaining.map(value => formatDay(value, false)).join(', ')}.`)
     } catch (err) {
       setError(err?.message || 'Could not delete the uploaded document.')
     } finally {
@@ -261,7 +274,6 @@ export function ReportProvider({ children }) {
       })
       const { rawText, data } = await parseResponse(response)
       if (!response.ok) {
-        setDebugInfo({ endpoint, method: 'POST', upload_ids: uploadIds, httpStatus: response.status, responseBody: rawText })
         throw new Error(describeError(data, rawText, response.status))
       }
       refreshDates()
@@ -456,16 +468,17 @@ export function ReportProvider({ children }) {
   const allShown = useMemo(
     () => (cigModeCarry === 'only' ? allCigRows : cigModeCarry === 'both' ? mergeBoth(allCarryRows, allCigRows) : allCarryRows),
     [cigModeCarry, allCarryRows, allCigRows])
+  const allDisplayCount = useMemo(() => carryRowCount(allShown), [allShown])
   const allColumns = useMemo(
     () => [REPORT_DATE_COLUMN, ...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), ...(can.edit ? [editColumn(setEditing)] : [])],
     [cigModeCarry, can.edit])
-  const [allVisible, setAllVisible] = useState(null)
   const allStats = useMemo(() => {
-    const visible = allVisible?.mode === cigModeCarry ? allVisible.rows : allShown
     const seen = new Set()
     const days = new Set()
     const t = { collection: 0, cigarette: 0, amount: 0, pending: 0 }
-    visible.forEach(r => {
+    // Keep summary totals tied to the full records shown by this scope and mode.
+    // Table filters must not make the carry-forward totals appear to change.
+    allShown.forEach(r => {
       if (r._cig) {
         if (seen.has(r._cig.entry)) return
         seen.add(r._cig.entry)
@@ -480,8 +493,9 @@ export function ReportProvider({ children }) {
       if (r.report_date) days.add(r.report_date)
     })
     return { ...t, entries: t.collection + t.cigarette, dates: days.size }
-  }, [allVisible, cigModeCarry, allShown])
-  const allTotal = safeNumber(allCarry?.summary?.entries)
+  }, [cigModeCarry, allShown])
+  // Keep the navigation badge, header and summary cards on the same row count.
+  const allTotal = allStats.entries
 
   const rerunMatched = {
     collection: safeNumber(details?.rerun ? details.rerun_newly_matched : 0),
@@ -616,7 +630,7 @@ export function ReportProvider({ children }) {
   const counts = {
     collection: result ? rows.length : null,
     bank: result ? bankRows.length : null,
-    carry: carryScope === 'all' ? (allCarry ? allTotal : null) : result ? carryRows.length : null,
+    carry: carryScope === 'all' ? (allCarry ? allDisplayCount : null) : result ? carryRowCount(carryShown) : null,
     partial: result ? partialRows.length : null,
     excess: result ? excessRows.length : null,
   }
@@ -659,8 +673,6 @@ export function ReportProvider({ children }) {
     setMessage,
     error,
     setError,
-    debugInfo,
-    setDebugInfo,
     result,
     setResult,
     editing,
@@ -729,9 +741,8 @@ export function ReportProvider({ children }) {
     allRowById,
     allCigRows,
     allShown,
+    allDisplayCount,
     allColumns,
-    allVisible,
-    setAllVisible,
     allStats,
     allTotal,
     rerunMatched,

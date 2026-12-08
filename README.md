@@ -108,12 +108,13 @@ That covers these layouts:
 | File layout | Result |
 |---|---|
 | One document per file (as before) | one upload |
-| One workbook, one document per tab | one upload per document |
+| One workbook, one document per tab | every recognized tab is included; tabs for the same role are combined into one upload |
 | All documents stacked in one sheet | one upload per document; rows of one document are never read under another's header |
-| One document repeated per day in a sheet, even with columns in a different order | each day block is read with its own columns; header lines are not imported |
-| The same document on several tabs (e.g. RAW and WITHOUT CIG) | only one tab is imported, RAW when present; the upload log names the tabs that were not imported |
+| One document repeated per day in a sheet, even with columns in a different order | each recognized header block is read with its own columns; header lines are not imported |
+| The same document on several tabs | all matching tabs are included in the role's upload |
 
-- **Saving:** the physical file is stored once. Each document gets its own upload id, rows and business dates, so matching, reports and Delete work per document. All documents of a file are saved in one transaction, so either all are saved or none.
+- **Saving:** the physical file is stored once. Each document role gets one upload id with rows from every matching tab and its row-level business dates, so matching, reports and Delete work per role. All documents of a file are saved in one transaction, so either all are saved or none.
+- **Statement totals:** bank statement summary rows without a transaction date, including labeled total rows, are skipped.
 - **Unrecognised headers:** a document whose header row isn't recognised is not imported. Check the upload log, which lists every document found.
 
 ## Response caching
@@ -136,10 +137,11 @@ Fixed window per signed-in user (per IP before sign-in). Going over returns `429
 | login | 5 / min per IP + username, 20 / hour per IP |
 | refresh | 30 / min |
 | upload | 10 / min |
-| reconcile, rerun, edit, undo, redo | 10 / min |
+| reconcile, rerun, edit, undo, redo | 60 / min |
 | Rerun all | 2 / min |
 | reads | 120 / min |
 | user admin, password change | 30 / min |
+| delete uploaded files | 120 / min |
 
 All limits can be changed in `.env` (`RATE_*`), or switched off with `RATE_LIMIT_ENABLED=false`. The
 existing limit on simultaneous uploads (`MAX_CONCURRENT_UPLOADS`) stays.
@@ -183,6 +185,11 @@ All existing paths and response shapes are unchanged. What's new:
   - `/api/audit-logs`
   - `GET /api/bank-reconciliation/carry-forward/all`
   - `POST /api/bank-reconciliation/carry-forward/rerun-all`
+
+The all-dates Carry Forward response contains unmatched and pending entries from saved
+reconciliation reports. A legacy `carry_forward_import` table may still exist in databases, but
+version1 does not read, create, alter, or delete it. The compatibility revision `0004` is a no-op;
+it remains in the migration chain for databases that already recorded that revision.
 
 ## Tests
 

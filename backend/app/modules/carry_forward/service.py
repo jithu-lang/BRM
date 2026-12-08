@@ -2,7 +2,6 @@
 "Rerun all", which matches them against every uploaded bank statement and challan."""
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -25,9 +24,6 @@ from app.modules.reports import service as reports
 from app.modules.reports.models import ReconciliationReport
 from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow
 from app.modules.sources.repository import ROLE_MODELS
-
-logger = logging.getLogger("brm.carry_forward")
-
 
 # ---------------------------------------------------------------------------
 # Correct an entry (one level of undo / redo per date)
@@ -110,7 +106,7 @@ def redo_edit(db, actor: Actor, report_date: str) -> dict:
 # All carry forward (every date)
 # ---------------------------------------------------------------------------
 def list_all_carry_forward(db) -> dict:
-    """Carry forward entries of every saved report, newest date first, each tagged with its date."""
+    """Return report-generated carry forward entries for every saved date."""
     reports = db.query(ReconciliationReport).order_by(ReconciliationReport.report_date.desc()).all()
     rows: list[dict] = []
     entries: list[dict] = []

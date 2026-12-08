@@ -55,7 +55,7 @@ def redo_edit(payload: UndoRequest, response: Response, user: CurrentUser = Depe
 @router.get("/all")
 def all_carry_forward(request: Request, _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")),
                       db=Depends(get_db)):
-    """Carry forward entries of every saved report date, each tagged with its report date."""
+    """Return carry forward entries for every saved report date."""
     return cached_json(request, "carry:all", lambda: service.list_all_carry_forward(db))
 
 

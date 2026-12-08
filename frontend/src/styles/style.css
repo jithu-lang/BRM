@@ -326,13 +326,6 @@ th.narrow { width: 70px; min-width: 70px; }
 .upload-log .log-error { background: #fdeeee; } .upload-log .log-error .log-icon, .upload-log .log-error .log-message { color: #b23a3a; }
 @media (max-width: 720px) { .upload-log li { grid-template-columns: 22px 1fr; } .upload-log .log-message { grid-column: 2; } }
 
-/* ---- All carry forward: per-date chips ---- */
-.date-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
-.date-chip { min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid #d5dee9; border-radius: 16px; background: #fff; color: #36506b; font-size: 12px; font-weight: 700; }
-.date-chip span { padding: 1px 7px; border-radius: 10px; background: #fde9e5; color: #a33d35; font-size: 11px; font-variant-numeric: tabular-nums; }
-.date-chip:hover { border-color: #2f8f78; color: #126c61; background: #f2f8f6; }
-@media print { .date-chips { display: none; } }
-
 /* ---- Carry forward: scope switch (this date / all dates) + rerun actions ---- */
 .carry-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 8px 0 6px; padding: 10px 12px; border: 1px solid #e3eae8; border-radius: 10px; background: #f6faf8; }
 .scope-btn { display: inline-flex; align-items: center; gap: 8px; }
@@ -342,7 +335,6 @@ th.narrow { width: 70px; min-width: 70px; }
 button.rerun.secondary-rerun { background: #fff; color: #173d31; border: 1px solid #2f8f78; }
 button.rerun.secondary-rerun:not(:disabled):hover { background: #e3f2eb; }
 .carry-help { margin: 4px 0 10px; }
-.date-chips-label { align-self: center; font-size: 12px; font-weight: 700; color: #66788e; }
 @media (max-width: 700px) { .carry-bar { flex-direction: column; align-items: stretch; } .carry-actions button { flex: 1; } }
 @media print { .carry-bar, .carry-help { display: none; } }
 

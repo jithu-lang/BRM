@@ -46,7 +46,6 @@ function Shell() {
     uploading,
     message,
     error,
-    debugInfo,
     result,
     editing,
     setEditing,
@@ -55,6 +54,7 @@ function Shell() {
     setEditError,
     allCarry,
     allCarryLoading,
+    allStats,
     carryAllScope,
     uploadedCount,
     allFilesUploaded,
@@ -123,7 +123,7 @@ function Shell() {
           <span className="page-date-day">{carryAllScope ? 'All report dates' : formatDay(reportDate)}</span>
           <span className="page-date-meta">
             {carryAllScope
-              ? (allCarry ? `${allTotal.toLocaleString('en-IN')} carry forward ${allTotal === 1 ? 'entry' : 'entries'} across ${safeNumber(allCarry.summary?.dates)} ${safeNumber(allCarry.summary?.dates) === 1 ? 'date' : 'dates'}${allCarry.summary?.last_rerun_all_at ? ` · last Rerun all ${formatStamp(allCarry.summary.last_rerun_all_at)}` : ''}` : allCarryLoading ? 'Loading carry forward entries…' : '')
+              ? (allCarry ? `${allTotal.toLocaleString('en-IN')} carry forward ${allTotal === 1 ? 'entry' : 'entries'} across ${allStats.dates} ${allStats.dates === 1 ? 'date' : 'dates'}${allCarry.summary?.last_rerun_all_at ? ` · last Rerun all ${formatStamp(allCarry.summary.last_rerun_all_at)}` : ''}` : allCarryLoading ? 'Loading carry forward entries…' : '')
               : restoring ? 'Loading saved data…' : result ? `Report saved${reconciledAt ? ` · reconciled ${formatStamp(reconciledAt)}` : ''}` : uploadedCount ? 'Uploads stored · not reconciled yet' : 'No uploads for this date'}
           </span>
         </div>}
@@ -138,13 +138,6 @@ function Shell() {
 
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
-        {debugInfo && (
-          <details className="debug-panel" open>
-            <summary>API Debug Details</summary>
-            <pre>{JSON.stringify(debugInfo, null, 2)}</pre>
-          </details>
-        )}
-
         {view === 'upload' && <UploadPage />}
 
         {dateScoped && view !== 'carry' && !result && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}

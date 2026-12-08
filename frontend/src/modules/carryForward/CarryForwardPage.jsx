@@ -27,7 +27,6 @@ export default function CarryForwardPage() {
     carryAllScope,
     allFilesUploaded,
     busy,
-    changeDate,
     runReconcile,
     rerunAll,
     undoEdit,
@@ -41,7 +40,6 @@ export default function CarryForwardPage() {
     carryStats,
     allShown,
     allColumns,
-    setAllVisible,
     allStats,
     allTotal,
     rerunMatched,
@@ -56,34 +54,21 @@ export default function CarryForwardPage() {
             ? 'Unmatched (and pending) entries of the collection file and the cigarette file from every report date.'
             : 'Entries of the collection file and the cigarette file of this date that could not be matched.'}
           chip={carryAllScope
-            ? (allCarry ? `${allStats.entries.toLocaleString('en-IN')} unmatched · ${allStats.dates.toLocaleString('en-IN')} ${allStats.dates === 1 ? 'date' : 'dates'}` : '')
+            ? (allCarry ? `${allStats.entries.toLocaleString('en-IN')} entries · ${allStats.dates.toLocaleString('en-IN')} ${allStats.dates === 1 ? 'date' : 'dates'}` : '')
             : result ? `${carryStats.entries.toLocaleString('en-IN')} unmatched` : ''}
         />
 
-        {/* Scope switch (this date / all dates) on the left, the two rerun actions on the right */}
-        <div className="carry-bar">
+        {/* Choose the selected report date or all saved dates. */}
+        <div className="carry-bar carry-scope-bar">
           <div className="mode-buttons" role="group" aria-label="Carry forward entries to show">
             <button type="button" aria-pressed={!carryAllScope} className={`mode-btn scope-btn ${!carryAllScope ? 'active' : ''}`} onClick={() => setCarryScope('date')}>
-              This date · {formatDay(reportDate, false)}
-              {result && <span className="scope-count">{carryRows.length.toLocaleString('en-IN')}</span>}
+              Current date
             </button>
             <button type="button" aria-pressed={carryAllScope} className={`mode-btn scope-btn ${carryAllScope ? 'active' : ''}`} onClick={() => setCarryScope('all')}>
               All dates
-              {allCarry && <span className="scope-count">{allTotal.toLocaleString('en-IN')}</span>}
             </button>
           </div>
-          <div className="carry-actions">
-            {can.edit && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !result || !allFilesUploaded}
-              title={!result ? 'No saved report for this date' : !allFilesUploaded ? 'Needs all four files of this date' : 'Re-validate the entries of this date against its own documents'}
-              onClick={() => runReconcile('rerun-carry-forward', true)}>
-              {rerunning ? 'Rerunning…' : `↻ Rerun ${formatDay(reportDate, false)}`}
-            </button>}
-            {can.admin && <button type="button" className="rerun" disabled={busy || uploading || !allTotal}
-              title="Match the entries of every date against every uploaded bank statement and challan"
-              onClick={rerunAll}>
-              {rerunningAll ? 'Rerunning all…' : '↻ Rerun all'}
-            </button>}
-          </div>
+          <span className="switch-hint">{carryAllScope ? 'Showing all saved dates' : `Showing ${formatDay(reportDate, false)} only`}</span>
         </div>
         <p className="helper carry-help">
           <b>Rerun {formatDay(reportDate, false)}</b> re-checks this date's entries against this date's documents: collection entries by last 4 digits + dd/mm date (transfers) or cheque number + date (challans); cigarette entries by the register reference in the bank remarks + amount + date.{' '}
@@ -134,6 +119,20 @@ export default function CarryForwardPage() {
               placeholder="Search carry forward entries…"
               emptyText={carryShown.length ? 'No entries match the current filters.' : 'Nothing to carry forward — every entry is matched.'}
               minWidth={1100}
+              actions={(
+                <div className="carry-actions">
+                  {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !result || !allFilesUploaded}
+                    title={!result ? 'No saved report for this date' : !allFilesUploaded ? 'Needs all four files of this date' : 'Re-validate entries against this date’s uploaded documents'}
+                    onClick={() => runReconcile('rerun-carry-forward', true)}>
+                    {rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}
+                  </button>}
+                  {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal}
+                    title="Re-check carry forward entries for every saved date against available bank statements and challans"
+                    onClick={rerunAll}>
+                    {rerunningAll ? 'Rerunning…' : '↻ Rerun All Dates'}
+                  </button>}
+                </div>
+              )}
             />
           </>
         )}
@@ -142,8 +141,13 @@ export default function CarryForwardPage() {
         {carryAllScope && !allCarry && <p className="helper">{allCarryLoading ? 'Loading carry forward entries of all dates…' : 'Could not load the carry forward entries of all dates.'}</p>}
         {carryAllScope && allCarry && (
           <>
+            <ModuleHeader
+              title="Reconciliation Carry Forward"
+              subtitle="Unmatched and pending entries generated from saved reconciliation reports."
+              chip={`${allStats.entries.toLocaleString('en-IN')} entries · ${allStats.dates.toLocaleString('en-IN')} dates`}
+            />
             <Stats items={[
-              ['Unmatched entries', allStats.entries.toLocaleString('en-IN')],
+              ['Carry forward entries', allStats.entries.toLocaleString('en-IN')],
               ...(cigModeCarry !== 'only' ? [['Collection file', allStats.collection.toLocaleString('en-IN')]] : []),
               ...(cigModeCarry !== 'without' ? [['Cigarette file', allStats.cigarette.toLocaleString('en-IN')]] : []),
               ['Report dates', allStats.dates.toLocaleString('en-IN')],
@@ -151,23 +155,26 @@ export default function CarryForwardPage() {
               ['Total amount', formatAmount(allStats.amount)],
               ['Matched by Rerun all', safeNumber(allCarry.summary?.rerun_all_matches).toLocaleString('en-IN')],
             ]} />
-            {(allCarry.dates || []).length > 0 && (
-              <div className="date-chips" aria-label="Carry forward entries per date">
-                <span className="date-chips-label">Open a date:</span>
-                {allCarry.dates.map(d => (
-                  <button key={d.date} type="button" className="date-chip" title="Show only this date's carry forward"
-                    onClick={() => { changeDate(d.date); setCarryScope('date') }}>
-                    {formatDay(d.date, false)} <span>{(d.collection + d.cigarette).toLocaleString('en-IN')}</span>
-                  </button>
-                ))}
-              </div>
-            )}
             <DataTable
-              key={`all-${cigModeCarry}`} onVisibleRows={rowsNow => setAllVisible({ mode: cigModeCarry, rows: rowsNow })}
+              key={`all-${cigModeCarry}`}
               columns={allColumns} rows={allShown} csvName="carry_forward_all_dates.csv" csvColumns={ALL_CSV_COLUMNS} csvDate="all_dates"
               placeholder="Search carry forward entries of all dates…"
               emptyText={allShown.length ? 'No entries match the current filters.' : 'Nothing to carry forward on any date — every entry is matched.'}
               minWidth={1220}
+              actions={(
+                <div className="carry-actions">
+                  {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !result || !allFilesUploaded}
+                    title={!result ? 'No saved report for the selected date' : !allFilesUploaded ? 'Needs all four files of the selected date' : 'Re-validate entries for the selected date'}
+                    onClick={() => runReconcile('rerun-carry-forward', true)}>
+                    {rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}
+                  </button>}
+                  {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal}
+                    title="Re-check carry forward entries for every saved date against available bank statements and challans"
+                    onClick={rerunAll}>
+                    {rerunningAll ? 'Rerunning…' : '↻ Rerun All Dates'}
+                  </button>}
+                </div>
+              )}
             />
           </>
         )}
