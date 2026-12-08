@@ -2,7 +2,6 @@
 "Rerun all", which matches them against every uploaded bank statement and challan."""
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -25,9 +24,6 @@ from app.modules.reports import service as reports
 from app.modules.reports.models import ReconciliationReport
 from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow
 from app.modules.sources.repository import ROLE_MODELS
-
-logger = logging.getLogger("brm.carry_forward")
-
 
 # ---------------------------------------------------------------------------
 # Correct an entry (one level of undo / redo per date)
@@ -82,6 +78,44 @@ def edit_entry(db, actor: Actor, report_date: str, target: str, row_id: int, che
     return _rebuild(db, actor, report, day, last_edit, None)
 
 
+def delete_entry(db, actor: Actor, report_date: str, target: str, row_id: int) -> dict:
+    """Delete one source row and rebuild the saved report so every view stays in sync."""
+    day = parse_report_date(report_date)
+    report = reports.saved_report_or_404(db, day)
+    payload = report.payload or {}
+    if target == "collection":
+        displayed = next((item for item in (payload.get("collection_details", {}).get("rows") or [])
+                          if item.get("id") == row_id), None)
+        is_mismatch = displayed is not None and (displayed.get("bank_particulars") or {}).get("matched") is False
+    else:
+        displayed = next((item for item in (payload.get("cigarette_details", {}).get("entries") or [])
+                          if item.get("row_id") == row_id), None)
+        is_mismatch = displayed is not None and not displayed.get("bank_matched") and not displayed.get("pending")
+    if not is_mismatch:
+        raise HTTPException(status_code=400, detail="Only unmatched entries can be deleted from carry forward.")
+    role = "collection_sheet" if target == "collection" else "cig_receipt_sheet"
+    model = ROLE_MODELS[role]
+    upload_id = (report.upload_ids or {}).get(role)
+    row = db.query(model).filter(model.id == row_id, model.upload_id == upload_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="That row is not part of this report's files.")
+
+    if target == "collection":
+        before = {"cheque_no": row.cheque_no, "amount": float(row.collected_amount) if row.collected_amount is not None else None}
+        label = " · ".join(str(value) for value in (row.customer_name, row.doc_number) if value)
+    else:
+        before = {"cheque_no": row.ins_no, "amount": float(row.debit) if row.debit is not None else None}
+        label = " · ".join(str(value) for value in (row.name, row.vr_no) if value)
+
+    db.query(CarryForwardMatch).filter(
+        CarryForwardMatch.target == target, CarryForwardMatch.row_id == row_id,
+    ).delete(synchronize_session=False)
+    db.delete(row)
+    audit.record(db, actor, "carry.delete", entity_type=f"{target}_row", entity_id=row_id,
+                 report_date=day, before=before, meta={"label": label, "upload_id": upload_id})
+    return _rebuild(db, actor, report, day, None, None)
+
+
 def undo_edit(db, actor: Actor, report_date: str) -> dict:
     day = parse_report_date(report_date)
     report = reports.saved_report_or_404(db, day)
@@ -110,7 +144,7 @@ def redo_edit(db, actor: Actor, report_date: str) -> dict:
 # All carry forward (every date)
 # ---------------------------------------------------------------------------
 def list_all_carry_forward(db) -> dict:
-    """Carry forward entries of every saved report, newest date first, each tagged with its date."""
+    """Return report-generated carry forward entries for every saved date."""
     reports = db.query(ReconciliationReport).order_by(ReconciliationReport.report_date.desc()).all()
     rows: list[dict] = []
     entries: list[dict] = []

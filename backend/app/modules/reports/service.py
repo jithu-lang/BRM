@@ -16,20 +16,21 @@ from app.modules.reports.builders import collection_details_from_rows, to_reconc
 from app.modules.reports.models import ReconciliationReport, ReportUpload
 from app.modules.sources.repository import role_of_upload, rows_for_report_date
 from app.modules.uploads.models import UploadedFile, UploadedSheet
+from app.modules.uploads.parsing.roles import is_bank_total_row
 from app.modules.uploads.service import latest_uploads_for_date, upload_counts_by_date
 
 REQUIRED_ROLES = {
     "bank_statement": "Bank Statement",
-    "collection_sheet": "Collection File",
+    "collection_sheet": "Food Collection File",
     "challan_statement": "Challan File",
-    "cig_receipt_sheet": "Cigarette Receipts",
+    "cig_receipt_sheet": "Receipt File",
 }
 
 
 def _checked_upload(db, upload_id: str, expected_role: str) -> dict:
     uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload_id).first()
     if uploaded_file is None:
-        raise HTTPException(status_code=404, detail=f"Upload ID not found: {upload_id}")
+        raise HTTPException(status_code=404, detail="Upload not found.")
     actual_role = uploaded_file.role or role_of_upload(db, upload_id)
     if actual_role != expected_role:
         raise HTTPException(status_code=400, detail=f"Selected upload is not a {REQUIRED_ROLES[expected_role]} file.")
@@ -57,6 +58,13 @@ def run_reconciliation(db, actor: Actor | None, upload_ids: dict, report_date: O
             continue
         # A source workbook may span several business dates; only this date's rows are used.
         rows = rows_for_report_date(db, role, upload_ids[role], report_date)
+        if role == "bank_statement":
+            rows = [row for row in rows if not is_bank_total_row(
+                row.raw_json if isinstance(getattr(row, "raw_json", None), dict) else {
+                    "remarks": row.remarks, "particulars": row.particulars, "py_no": row.py_no,
+                    "chq_no": row.chq_no,
+                }
+            )]
         if role == "collection_sheet":
             rows = [row for row in rows if "cheque" in str(getattr(row, "collection_mode", "") or "").strip().lower()]
         stored_rows[role] = rows  # may be empty (e.g. no cheque rows on this day)
@@ -164,10 +172,20 @@ def saved_report_or_404(db, report_date: date) -> ReconciliationReport:
 def state(db, day: date) -> dict:
     """Everything stored for one date: its uploads and its saved reconciliation report."""
     report = get_report(db, day)
+    payload = report.payload if report else None
+    if isinstance(payload, dict):
+        payload = dict(payload)
+        bank = payload.get("bank_statement_details")
+        if isinstance(bank, dict) and isinstance(bank.get("rows"), list):
+            bank = dict(bank)
+            bank["rows"] = [row for row in bank["rows"] if not is_bank_total_row(row.get("values", row))]
+            bank["row_count"] = len(bank["rows"])
+            bank["matched"] = sum(1 for row in bank["rows"] if row.get("match_status") == "Matched")
+            payload["bank_statement_details"] = bank
     return {
         "date": day.isoformat(),
         "uploads": latest_uploads_for_date(db, day),
-        "report": report.payload if report else None,
+        "report": payload,
         "reconciled_at": report.reconciled_at.isoformat() if report and report.reconciled_at else None,
         "report_upload_ids": report.upload_ids if report else None,
     }

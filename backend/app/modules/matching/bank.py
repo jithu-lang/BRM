@@ -10,6 +10,16 @@ from app.modules.matching.references import (
     AMOUNT_TOLERANCE, parse_cheque_reference, txn_code, txn_last4, txn_reference,
 )
 
+_DATE_VALUE_REFERENCE_RE = re.compile(
+    r"^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?|"
+    r"\d{1,2}[-/.]\d{1,2}[-/.]\d{4})$"
+)
+
+
+def _is_date_value_reference(value: str) -> bool:
+    """A date accidentally stored in Cheque No. is not a bank transaction reference."""
+    return bool(_DATE_VALUE_REFERENCE_RE.fullmatch(value.strip()))
+
 
 def _bank_result(row: Any, entry: dict, group_total: float, parsed: dict | None,
                  status: str, matched: bool, matched_by: str | None = None) -> dict:
@@ -76,7 +86,10 @@ def build_bank_particulars(
     # settle multiple invoice rows. Ignore blank cheques rather than group them.
     totals: dict[str, float] = {}
     for row in collection_rows:
-        key = alnum(str(getattr(row, "cheque_no", None) or "").strip())
+        reference = str(getattr(row, "cheque_no", None) or "").strip()
+        if _is_date_value_reference(reference):
+            continue
+        key = alnum(reference)
         if key:
             totals[key] = totals.get(key, 0.0) + (to_float(getattr(row, "collected_amount", None)) or 0.0)
 
@@ -84,11 +97,18 @@ def build_bank_particulars(
     matched_group_transactions: dict[str, dict] = {}
     for row in collection_rows:
         cheque = str(getattr(row, "cheque_no", None) or "").strip()
+        if _is_date_value_reference(cheque):
+            result[row.id] = {
+                "source": "collection_file", "status": "unmatched", "matched": False,
+                "kind": "Cheque / reference number", "reference": None,
+                "reason": "The food collection file has a date in the cheque/reference field; no transaction was matched. Correct the reference to reconcile this entry.",
+            }
+            continue
         key = alnum(cheque)
         if not key:
             result[row.id] = {
                 "source": None, "status": "unmatched", "matched": False, "kind": None,
-                "reference": None, "reason": "No cheque / reference number in the collection file",
+                "reference": None, "reason": "No cheque / reference number in the food collection file",
             }
             continue
         group_total = totals.get(key, 0.0)

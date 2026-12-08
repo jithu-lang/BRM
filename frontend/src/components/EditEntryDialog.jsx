@@ -4,8 +4,8 @@ import { display, has, safeNumber } from '../lib/format'
 // Carry forward: correct a typo in an entry (edit icon -> dialog -> Save), undo once.
 // A collection row is edited in the collection file; a register-only row in the cigarette register.
 export const editTargetOf = r => (
-  typeof r.id === 'number' ? { target: 'collection', row_id: r.id }
-    : r._cig?.register_row_id != null ? { target: 'cigarette', row_id: r._cig.register_row_id } : null
+  r._cig?.register_row_id != null ? { target: 'cigarette', row_id: r._cig.register_row_id }
+    : typeof r.id === 'number' ? { target: 'collection', row_id: r.id } : null
 )
 
 export const editColumn = onEdit => ({
@@ -15,11 +15,26 @@ export const editColumn = onEdit => ({
     : null),
 })
 
+export const deleteTargetOf = r => (
+  r._cig?.register_row_id != null ? { target: 'cigarette', row_id: r._cig.register_row_id }
+    : typeof r.id === 'number' ? { target: 'collection', row_id: r.id } : null
+)
+
+export const deleteColumn = (onDelete, disabled = false) => ({
+  key: 'delete', label: 'Delete', noFilter: true, center: true,
+  text: () => '',
+  render: r => (deleteTargetOf(r)
+    ? <button type="button" className="icon-btn danger" aria-label="Delete this entry" title="Delete this entry" disabled={disabled} onClick={() => onDelete(deleteTargetOf(r), r)}>×</button>
+    : null),
+})
+
 export default function EditEntryDialog({ row, saving, error, onSave, onClose }) {
   const target = editTargetOf(row)
   const isRegister = target?.target === 'cigarette'
-  const [cheque, setCheque] = useState(String(row.cheque_no ?? ''))
-  const [amount, setAmount] = useState(String(row.collected_amount ?? ''))
+  const originalCheque = isRegister ? row._cig?.ins_no : row.cheque_no
+  const originalAmount = isRegister ? (row._cig?.debit ?? row._cig?.amount) : row.collected_amount
+  const [cheque, setCheque] = useState(String(originalCheque ?? ''))
+  const [amount, setAmount] = useState(String(originalAmount ?? ''))
   const first = useRef(null)
   useEffect(() => {
     first.current?.focus()
@@ -29,7 +44,7 @@ export default function EditEntryDialog({ row, saving, error, onSave, onClose })
   }, [onClose, saving])
   const amountNumber = Number(String(amount).replace(/,/g, ''))
   const invalid = !cheque.trim() || !(amountNumber > 0)
-  const unchanged = cheque.trim() === String(row.cheque_no ?? '').trim() && amountNumber === safeNumber(row.collected_amount)
+  const unchanged = cheque.trim() === String(originalCheque ?? '').trim() && amountNumber === safeNumber(originalAmount)
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose() }}>
       <form className="modal" role="dialog" aria-modal="true" aria-label="Correct entry"
@@ -37,7 +52,7 @@ export default function EditEntryDialog({ row, saving, error, onSave, onClose })
         <h3>Correct entry</h3>
         <p className="helper">
           {display(row.customer_name)}{has(row.document_number) ? ` · ${row.document_number}` : ''}
-          {isRegister ? ' · cigarette register' : ' · collection file'}
+          {isRegister ? ' · receipt register' : ' · food collection file'}
         </p>
         <label>{isRegister ? 'Instrument no (register)' : 'Cheque / reference no'}
           <input ref={first} value={cheque} onChange={e => setCheque(e.target.value)} />

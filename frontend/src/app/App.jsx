@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react'
 import BankPage from '../modules/bank/BankPage'
-import CarryForwardPage from '../modules/carryForward/CarryForwardPage'
 import CollectionPage from '../modules/collection/CollectionPage'
+import ReceiptPage from '../modules/receipt/ReceiptPage'
 import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
 import ExcessPage from '../modules/excess/ExcessPage'
@@ -15,7 +15,6 @@ import { DateCtx } from './DateContext'
 import { DATELESS_VIEWS, NAV } from './constants'
 import { ReportProvider, useReport } from './ReportProvider'
 import { formatDay, formatStamp } from '../lib/dates'
-import { safeNumber } from '../lib/format'
 import { useAuth } from '../auth/AuthProvider'
 
 export default function App() {
@@ -29,6 +28,7 @@ export default function App() {
 const ROLE_LABELS = { viewer: 'Viewer', accountant: 'Accountant', admin: 'Administrator' }
 const SUBTITLES = {
   upload: 'Upload any of the source documents. Each one is shown under its own category.',
+  receipt: 'Receipt register entries with their food collection and bank matching details.',
   audit: 'Who did what and when: sign-ins, uploads, reconciliations, corrections and admin changes.',
   users: 'Create accounts, set roles and reset passwords.',
   account: 'Your profile, password and signed-in devices.',
@@ -46,23 +46,18 @@ function Shell() {
     uploading,
     message,
     error,
-    debugInfo,
     result,
     editing,
     setEditing,
     editSaving,
     editError,
     setEditError,
-    allCarry,
-    allCarryLoading,
-    carryAllScope,
     uploadedCount,
     allFilesUploaded,
     busy,
     reportStale,
     changeDate,
     saveEdit,
-    allTotal,
     counts,
     goUpload,
     dateScoped,
@@ -109,7 +104,7 @@ function Shell() {
           <div className="header-copy">
             <p className="eyebrow">AVENSONS · FINANCE MODULE</p>
             <h1>{NAV.find(n => n.key === view)?.label}</h1>
-            <p className="subtitle">{SUBTITLES[view] ? SUBTITLES[view] : carryAllScope ? 'Unmatched entries of every report date, checked against every uploaded bank statement and challan.' : 'Results of the latest reconciliation run.'}</p>
+            <p className="subtitle">{SUBTITLES[view] ? SUBTITLES[view] : 'Results of the latest reconciliation run.'}</p>
           </div>
           {!adminView && (
             <div className="header-right">
@@ -120,11 +115,9 @@ function Shell() {
         </header>
 
         {!adminView && <div className="page-date" aria-live="polite">
-          <span className="page-date-day">{carryAllScope ? 'All report dates' : formatDay(reportDate)}</span>
+          <span className="page-date-day">{formatDay(reportDate)}</span>
           <span className="page-date-meta">
-            {carryAllScope
-              ? (allCarry ? `${allTotal.toLocaleString('en-IN')} carry forward ${allTotal === 1 ? 'entry' : 'entries'} across ${safeNumber(allCarry.summary?.dates)} ${safeNumber(allCarry.summary?.dates) === 1 ? 'date' : 'dates'}${allCarry.summary?.last_rerun_all_at ? ` · last Rerun all ${formatStamp(allCarry.summary.last_rerun_all_at)}` : ''}` : allCarryLoading ? 'Loading carry forward entries…' : '')
-              : restoring ? 'Loading saved data…' : result ? `Report saved${reconciledAt ? ` · reconciled ${formatStamp(reconciledAt)}` : ''}` : uploadedCount ? 'Uploads stored · not reconciled yet' : 'No uploads for this date'}
+            {restoring ? 'Loading saved data…' : result ? `Report saved${reconciledAt ? ` · reconciled ${formatStamp(reconciledAt)}` : ''}` : uploadedCount ? 'Uploads stored · not reconciled yet' : 'No uploads for this date'}
           </span>
         </div>}
         {reportStale && dateScoped && !uploading && !busy && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
@@ -138,22 +131,15 @@ function Shell() {
 
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
-        {debugInfo && (
-          <details className="debug-panel" open>
-            <summary>API Debug Details</summary>
-            <pre>{JSON.stringify(debugInfo, null, 2)}</pre>
-          </details>
-        )}
-
         {view === 'upload' && <UploadPage />}
 
         {dateScoped && view !== 'carry' && !result && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}
 
         {view === 'collection' && result && <CollectionPage />}
 
-        {view === 'bank' && result && <BankPage />}
+        {view === 'receipt' && result && <ReceiptPage />}
 
-        {view === 'carry' && <CarryForwardPage />}
+        {view === 'bank' && result && <BankPage />}
 
         {view === 'partial' && result && <PartialPage />}
 

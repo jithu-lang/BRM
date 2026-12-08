@@ -20,19 +20,23 @@ def _request_id(request: Request) -> str:
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
+        detail = exc.detail
+        if exc.status_code >= 500:
+            detail = "The server could not complete the request. Contact support with the reference ID."
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.detail, "request_id": _request_id(request)},
+            content={"detail": detail, "request_id": _request_id(request)},
             headers=getattr(exc, "headers", None),
         )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        first = exc.errors()[0] if exc.errors() else {}
-        field = ".".join(str(part) for part in first.get("loc", []) if part != "body")
-        message = f"{field}: {first.get('msg')}" if field else (first.get("msg") or "Invalid request.")
-        return JSONResponse(status_code=422, content={"detail": message, "errors": exc.errors(),
-                                                      "request_id": _request_id(request)})
+        logger.info("Request validation failed for %s %s (reference %s)",
+                    request.method, request.url.path, _request_id(request))
+        return JSONResponse(status_code=422, content={
+            "detail": "Invalid request. Check the required fields and formats.",
+            "request_id": _request_id(request),
+        })
 
     @app.exception_handler(Exception)
     async def unhandled_error(request: Request, exc: Exception):

@@ -9,7 +9,7 @@ const ACTION_LABELS = {
   'auth.login': 'Signed in', 'auth.login_failed': 'Sign-in failed', 'auth.logout': 'Signed out',
   'auth.refresh_reuse_detected': 'Copied session token detected', 'upload.create': 'Uploaded a file',
   'upload.delete': 'Deleted a file', 'report.reconcile': 'Reconciled a date', 'report.rerun': 'Reran a date',
-  'carry.edit': 'Corrected an entry', 'carry.undo': 'Undid a correction', 'carry.redo': 'Redid a correction',
+  'carry.edit': 'Corrected an entry', 'carry.delete': 'Deleted an entry', 'carry.undo': 'Undid a correction', 'carry.redo': 'Redid a correction',
   'carry.rerun_all': 'Rerun all', 'user.create': 'Created a user', 'user.update': 'Changed a user',
   'user.password_change': 'Changed own password', 'session.revoke': 'Signed out a session', 'http.request': 'Request',
 }

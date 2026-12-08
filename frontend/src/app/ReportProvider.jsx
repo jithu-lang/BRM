@@ -1,11 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE, apiFetch, describeError } from '../api/client'
-import { CARRY_COLUMNS, CIG_COLUMNS, REPORT_DATE_COLUMN } from '../components/collectionColumns'
+import { CARRY_COLUMNS } from '../components/collectionColumns'
 import { DATELESS_VIEWS, FILE_ROLES, NAV } from './constants'
 import { StatusDot } from '../components/cells'
 import { brtLabel, brtsOf, display, has, isUnmatched, safeNumber } from '../lib/format'
-import { buildCigRows, mergeBoth } from '../lib/rows'
-import { editColumn } from '../components/EditEntryDialog'
+import { deleteColumn, editColumn } from '../components/EditEntryDialog'
 import { formatDay, todayIso, validIso } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 
@@ -19,9 +18,8 @@ function initialFromUrl() {
     return {
       date: validIso(date) ? date : todayIso(),
       view: NAV.some(n => n.key === view) ? view : 'upload',
-      scope: q.get('scope') === 'all' ? 'all' : 'date',
     }
-  } catch { return { date: todayIso(), view: 'upload', scope: 'date' } }
+  } catch { return { date: todayIso(), view: 'upload' } }
 }
 
 const ReportCtx = createContext(null)
@@ -45,20 +43,15 @@ export function ReportProvider({ children }) {
   const [rerunning, setRerunning] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [debugInfo, setDebugInfo] = useState(null)
   const [result, setResult] = useState(null) // full reconcile response
   const [editing, setEditing] = useState(null) // carry forward row being corrected
+  const [deletingEntry, setDeletingEntry] = useState(false)
   const [editSaving, setEditSaving] = useState(false)
   const [editError, setEditError] = useState('')
-  const [cigMode, setCigMode] = useState('without') // collection module: without | only | both
-  const [cigModeCarry, setCigModeCarry] = useState('without')
-  const [cigModePartial, setCigModePartial] = useState('without')
   // All carry forward (every report date)
   const [allCarry, setAllCarry] = useState(null)
   const [allCarryLoading, setAllCarryLoading] = useState(false)
   const [rerunningAll, setRerunningAll] = useState(false)
-  const [carryScope, setCarryScope] = useState(initial.scope) // Carry forward page: 'date' (this date) | 'all' (all dates)
-  const carryAllScope = view === 'carry' && carryScope === 'all'
 
   const uploadedCount = FILE_ROLES.filter(r => uploadedFiles[r.key]?.upload_id).length
   const allFilesUploaded = uploadedCount === FILE_ROLES.length
@@ -67,7 +60,7 @@ export function ReportProvider({ children }) {
   const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
     FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
 
-  function resetNotices() { setMessage(''); setError(''); setDebugInfo(null) }
+  function resetNotices() { setMessage(''); setError('') }
 
   const refreshDates = useCallback(async () => {
     try {
@@ -125,7 +118,7 @@ export function ReportProvider({ children }) {
 
   useEffect(() => { loadDate(reportDate) }, [reportDate, loadDate])
   useEffect(() => { refreshDates() }, [refreshDates])
-  useEffect(() => { loadAllCarry(!carryAllScope) }, [carryAllScope, loadAllCarry])
+  useEffect(() => { loadAllCarry(true) }, [loadAllCarry, reconciledAt])
 
   // Keep ?date= & ?view= in the address bar so a refresh returns to the same date and module.
   useEffect(() => {
@@ -133,11 +126,10 @@ export function ReportProvider({ children }) {
       const url = new URL(window.location.href)
       url.searchParams.set('date', reportDate)
       url.searchParams.set('view', view)
-      if (view === 'carry' && carryScope === 'all') url.searchParams.set('scope', 'all')
-      else url.searchParams.delete('scope')
+      url.searchParams.delete('scope')
       window.history.replaceState(null, '', url)
     } catch { /* non-browser environments */ }
-  }, [reportDate, view, carryScope])
+  }, [reportDate, view])
 
   // A file dropped outside the drop zone must not make the browser navigate away.
   useEffect(() => {
@@ -225,7 +217,7 @@ export function ReportProvider({ children }) {
     setDeletingUpload(uploadId)
     resetNotices()
     try {
-      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}`, {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(uploadId)}?date=${encodeURIComponent(day)}`, {
         method: 'DELETE', cache: 'no-store',
       })
       const { rawText, data } = await parseResponse(response)
@@ -234,7 +226,10 @@ export function ReportProvider({ children }) {
       loadAllCarry(true)
       if (dateRef.current === day) await loadDate(day)
       const cleared = Number(data.invalidated_reports || 0)
-      setMessage(`Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. Reupload this file to rebuild the report.`)
+      const remaining = Array.isArray(data.remaining_dates) ? data.remaining_dates : []
+      setMessage(data.fully_deleted
+        ? `Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}.`
+        : `Records for ${formatDay(day, false)} were deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. The file remains for ${remaining.map(value => formatDay(value, false)).join(', ')}.`)
     } catch (err) {
       setError(err?.message || 'Could not delete the uploaded document.')
     } finally {
@@ -261,7 +256,6 @@ export function ReportProvider({ children }) {
       })
       const { rawText, data } = await parseResponse(response)
       if (!response.ok) {
-        setDebugInfo({ endpoint, method: 'POST', upload_ids: uploadIds, httpStatus: response.status, responseBody: rawText })
         throw new Error(describeError(data, rawText, response.status))
       }
       refreshDates()
@@ -276,7 +270,7 @@ export function ReportProvider({ children }) {
         const leftCollection = (data.collection_details?.rows || []).filter(isUnmatched).length
         const leftCigarette = (data.cigarette_details?.entries || []).filter(e => !e.bank_matched && !e.pending).length
         const n = nCollection + nCigarette
-        setMessage(`Rerun complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (collection file ${nCollection}, cigarette file ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (collection file ${leftCollection}, cigarette file ${leftCigarette}).`)
+        setMessage(`Rerun complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (food collection ${nCollection}, receipt ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (food collection ${leftCollection}, receipt ${leftCigarette}).`)
       } else {
         setMessage(`Reconciliation completed and saved for ${formatDay(runDay, false)}.`)
         setView('collection')
@@ -300,8 +294,7 @@ export function ReportProvider({ children }) {
   }, [can.edit, reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
 
   async function saveEdit(target, chequeNo, amount) {
-    const fromAll = carryAllScope
-    const day = (fromAll && editing?.report_date) || reportDate // all-dates rows are saved under their own date
+    const day = reportDate
     setEditSaving(true); setEditError('')
     try {
       const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/edit`, {
@@ -313,10 +306,6 @@ export function ReportProvider({ children }) {
       setEditing(null)
       if (dateRef.current === day) { setResult(data); setReconciledAt(new Date().toISOString()) }
       await loadAllCarry(true)
-      if (fromAll) {
-        setMessage(`Entry of ${formatDay(day, false)} corrected and saved. Use Rerun all to check it against every bank statement; undo is under "This date" for ${formatDay(day, false)}.`)
-        return
-      }
       if (dateRef.current !== day) return
       const stillThere = (data.collection_details?.rows || []).some(r => r.id === target.row_id && isUnmatched(r))
       setMessage(target.target === 'collection' && !stillThere ? 'Entry corrected — it matched and left Carry forward.' : 'Entry corrected and saved.')
@@ -324,6 +313,30 @@ export function ReportProvider({ children }) {
       setEditError(err?.message || 'Could not save the correction.')
     } finally {
       setEditSaving(false)
+    }
+  }
+
+  async function deleteEntry(target) {
+    if (!target || busy || uploading || deletingEntry) return
+    const receipt = target.target === 'cigarette'
+    const label = receipt ? 'receipt register entry' : 'food collection entry'
+    if (!window.confirm(`Delete this ${label}? This removes the source row and rebuilds the report.`)) return
+    setDeletingEntry(true); resetNotices()
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/delete`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ report_date: reportDate, target: target.target, row_id: target.row_id }),
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      if (dateRef.current !== reportDate) return
+      setResult(data); setReconciledAt(new Date().toISOString())
+      await loadAllCarry(true)
+      setMessage(`${receipt ? 'Receipt' : 'Food collection'} entry deleted and report updated.`)
+    } catch (err) {
+      setError(err?.message || 'Could not delete the entry.')
+    } finally {
+      setDeletingEntry(false)
     }
   }
 
@@ -362,7 +375,7 @@ export function ReportProvider({ children }) {
       const n = nCollection + nCigarette
       const left = safeNumber(data.summary?.entries)
       const failed = (o.failed_dates || []).map(d => formatDay(d, false)).join(', ')
-      setMessage(`Rerun all complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched against ${safeNumber(o.bank_rows_checked).toLocaleString('en-IN')} bank statement rows and ${safeNumber(o.challan_rows_checked).toLocaleString('en-IN')} challan rows of all dates (collection file ${nCollection}, cigarette file ${nCigarette}); ${left} still in carry forward across ${safeNumber(data.summary?.dates)} ${safeNumber(data.summary?.dates) === 1 ? 'date' : 'dates'}.${failed ? ` Could not rebuild the report of: ${failed}.` : ''}`)
+      setMessage(`Rerun all complete: ${n} ${n === 1 ? 'entry' : 'entries'} matched against ${safeNumber(o.bank_rows_checked).toLocaleString('en-IN')} bank statement rows and ${safeNumber(o.challan_rows_checked).toLocaleString('en-IN')} challan rows of all dates (food collection ${nCollection}, receipt ${nCigarette}); ${left} still in carry forward across ${safeNumber(data.summary?.dates)} ${safeNumber(data.summary?.dates) === 1 ? 'date' : 'dates'}.${failed ? ` Could not rebuild the report of: ${failed}.` : ''}`)
       refreshDates()
       if ((o.affected_dates || []).includes(dateRef.current)) await loadDate(dateRef.current)
     } catch (err) {
@@ -386,7 +399,7 @@ export function ReportProvider({ children }) {
   // Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo on the Carry forward page. Inside a text box the browser's own
   // undo keeps working, and nothing runs while the correction dialog is open or a save is in progress.
   const keyActions = useRef({})
-  keyActions.current = { canEdit: can.edit, view, carryScope, result, editing, editSaving, lastEdit, redoEdit, undoEdit, redoEditAction }
+  keyActions.current = { canEdit: can.edit, view, result, editing, editSaving, lastEdit, redoEdit, undoEdit, redoEditAction }
   useEffect(() => {
     function onKey(e) {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
@@ -397,90 +410,21 @@ export function ReportProvider({ children }) {
       const t = e.target
       if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return
       const a = keyActions.current
-      if (!a.canEdit || a.view !== 'carry' || a.carryScope !== 'date' || !a.result || a.editing || a.editSaving) return
+      if (!a.canEdit || !['collection', 'receipt'].includes(a.view) || !a.result || a.editing || a.editSaving) return
       if (wantsUndo && a.lastEdit) { e.preventDefault(); a.undoEdit() }
       else if (wantsRedo && a.redoEdit) { e.preventDefault(); a.redoEditAction() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  const carryTableColumns = useMemo(
-    () => [...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), ...(can.edit ? [editColumn(setEditing)] : [])],
-    [cigModeCarry, can.edit])
+  const carryTableColumns = [...CARRY_COLUMNS, ...(can.edit ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]
   const partialRows = Array.isArray(details?.partially_paid) ? details.partially_paid : []
   const excessRows = Array.isArray(details?.excess) ? details.excess : []
   const cigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
 
   const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows])
-  const cigAllRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
-  const cigCarryEntries = useMemo(() => cigEntries.filter(e => !e.bank_matched && !e.pending), [cigEntries])
-  const cigCarryRows = useMemo(() => buildCigRows(cigCarryEntries, rowById), [cigCarryEntries, rowById])
-  const collectionShown = useMemo(
-    () => (cigMode === 'only' ? cigAllRows : cigMode === 'both' ? mergeBoth(rows, cigAllRows) : rows),
-    [cigMode, rows, cigAllRows])
-  const carryShown = useMemo(
-    () => (cigModeCarry === 'only' ? cigCarryRows : cigModeCarry === 'both' ? mergeBoth(carryRows, cigCarryRows) : carryRows),
-    [cigModeCarry, carryRows, cigCarryRows])
-  // Partially paid: bills linked to a cigarette (BRT) entry vs bills that are not.
-  const partialShown = useMemo(
-    () => (cigModePartial === 'only' ? partialRows.filter(r => brtsOf(r).length)
-      : cigModePartial === 'without' ? partialRows.filter(r => !brtsOf(r).length) : partialRows),
-    [cigModePartial, partialRows])
-
-  // Carry forward strip: figures for exactly the rows the carry forward table is showing.
-  const [carryVisible, setCarryVisible] = useState(null)
-  const carryStats = useMemo(() => {
-    const visible = carryVisible?.mode === cigModeCarry ? carryVisible.rows : carryShown
-    const seen = new Set()
-    const t = { collection: 0, cigarette: 0, amount: 0 }
-    visible.forEach(r => {
-      if (r._cig) {
-        if (seen.has(r._cig.entry)) return
-        seen.add(r._cig.entry)
-        t.cigarette += 1
-        t.amount += safeNumber(r._cig.amount)
-      } else {
-        t.collection += 1
-        t.amount += safeNumber(r.collected_amount)
-      }
-    })
-    return { ...t, entries: t.collection + t.cigarette }
-  }, [carryVisible, cigModeCarry, carryShown])
-  // ---- All carry forward (every report date) ----
-  const allCarryRows = useMemo(() => (Array.isArray(allCarry?.rows) ? allCarry.rows : []), [allCarry])
-  const allCigEntries = useMemo(() => (Array.isArray(allCarry?.cigarette_entries) ? allCarry.cigarette_entries : []), [allCarry])
-  const allRowById = useMemo(
-    () => new Map([...(Array.isArray(allCarry?.linked_rows) ? allCarry.linked_rows : []), ...allCarryRows].map(r => [r.id, r])),
-    [allCarry, allCarryRows])
-  const allCigRows = useMemo(() => buildCigRows(allCigEntries, allRowById), [allCigEntries, allRowById])
-  const allShown = useMemo(
-    () => (cigModeCarry === 'only' ? allCigRows : cigModeCarry === 'both' ? mergeBoth(allCarryRows, allCigRows) : allCarryRows),
-    [cigModeCarry, allCarryRows, allCigRows])
-  const allColumns = useMemo(
-    () => [REPORT_DATE_COLUMN, ...(cigModeCarry === 'without' ? CARRY_COLUMNS : CIG_COLUMNS), ...(can.edit ? [editColumn(setEditing)] : [])],
-    [cigModeCarry, can.edit])
-  const [allVisible, setAllVisible] = useState(null)
-  const allStats = useMemo(() => {
-    const visible = allVisible?.mode === cigModeCarry ? allVisible.rows : allShown
-    const seen = new Set()
-    const days = new Set()
-    const t = { collection: 0, cigarette: 0, amount: 0, pending: 0 }
-    visible.forEach(r => {
-      if (r._cig) {
-        if (seen.has(r._cig.entry)) return
-        seen.add(r._cig.entry)
-        t.cigarette += 1
-        t.amount += safeNumber(r._cig.amount)
-        if (r._cig.pending) t.pending += 1
-      } else {
-        t.collection += 1
-        t.amount += safeNumber(r.collected_amount)
-        if (r.bank_particulars?.matched == null) t.pending += 1
-      }
-      if (r.report_date) days.add(r.report_date)
-    })
-    return { ...t, entries: t.collection + t.cigarette, dates: days.size }
-  }, [allVisible, cigModeCarry, allShown])
+  const collectionShown = rows
+  const partialShown = partialRows
   const allTotal = safeNumber(allCarry?.summary?.entries)
 
   const rerunMatched = {
@@ -507,32 +451,7 @@ export function ReportProvider({ children }) {
       documents: all.length, mismatched, matched: all.length - mismatched, amount,
     }
   }, [collectionShown])
-  // Register-entry strip: numbers for exactly the rows the collection table is showing.
-  const [colVisible, setColVisible] = useState(null)
-  const cigStats = useMemo(() => {
-    const visible = colVisible?.mode === cigMode ? colVisible.rows : collectionShown
-    const seen = new Set()
-    const t = { rows: 0, entries: 0, mismatch: 0, bank: 0, amount: 0 }
-    visible.forEach(r => {
-      if (r._cig) {
-        if (seen.has(r._cig.entry)) return // one register entry can link to several collection rows
-        seen.add(r._cig.entry)
-        t.entries += 1
-        if (r._cig.bank_matched) t.bank += 1
-        else if (!r._cig.pending) t.mismatch += 1
-        t.amount += safeNumber(r._cig.amount)
-      } else {
-        if (r.bank_particulars?.matched) t.bank += 1
-        else if (isUnmatched(r)) t.mismatch += 1
-        t.amount += safeNumber(r.collected_amount)
-      }
-      t.rows += 1
-    })
-    return t
-  }, [colVisible, cigMode, collectionShown])
-  const dashCarryCount = useMemo(
-    () => (cigMode === 'only' ? cigCarryRows.length : cigMode === 'both' ? mergeBoth(carryRows, cigCarryRows).length : carryRows.length),
-    [cigMode, carryRows, cigCarryRows])
+  const dashCarryCount = carryRows.length
 
   // Bank statement: the sheet's own columns first (Date / Value date folded into Remarks),
   // then Collection No (PY / BRT) with the match dot as the last column.
@@ -609,21 +528,21 @@ export function ReportProvider({ children }) {
     const stats = [...bills.values()]
     return { reconciledBillCount: stats.length || reconBills.length || safeNumber(recon?.bill_count) }
   }, [rows, reconBills, recon])
-  const shownDocumentTotal = cigMode === 'without' ? documentTotal : dash.amount
+  const shownDocumentTotal = documentTotal
   // The ring and bar show how many of the documents in the table are reconciled (matched), not amounts.
   const reconciledPct = dash.documents > 0 ? dash.matched / dash.documents * 100 : 0
 
   const counts = {
     collection: result ? rows.length : null,
+    receipt: result ? cigEntries.length : null,
     bank: result ? bankRows.length : null,
-    carry: carryScope === 'all' ? (allCarry ? allTotal : null) : result ? carryRows.length : null,
     partial: result ? partialRows.length : null,
     excess: result ? excessRows.length : null,
   }
   const goUpload = () => setView('upload')
-  const dateScoped = !DATELESS_VIEWS.has(view) && !carryAllScope // modules that show one report date
+  const dateScoped = !DATELESS_VIEWS.has(view) // modules that show one report date
   // Which source file each module is built from, so an empty module can say what it is waiting for.
-  const VIEW_NEEDS = { collection: 'collection_sheet', carry: 'collection_sheet', partial: 'collection_sheet', excess: 'collection_sheet', bank: 'bank_statement' }
+  const VIEW_NEEDS = { collection: 'collection_sheet', receipt: 'cig_receipt_sheet', partial: 'collection_sheet', excess: 'collection_sheet', bank: 'bank_statement' }
   const missingRoles = result?.pending?.missing_roles || []
   const ownFileMissing = dateScoped && VIEW_NEEDS[view] && missingRoles.includes(VIEW_NEEDS[view])
     ? FILE_ROLES.find(r => r.key === VIEW_NEEDS[view])?.label : ''
@@ -659,31 +578,22 @@ export function ReportProvider({ children }) {
     setMessage,
     error,
     setError,
-    debugInfo,
-    setDebugInfo,
     result,
     setResult,
     editing,
     setEditing,
+    deletingEntry,
+    deleteEntry,
     editSaving,
     setEditSaving,
     editError,
     setEditError,
-    cigMode,
-    setCigMode,
-    cigModeCarry,
-    setCigModeCarry,
-    cigModePartial,
-    setCigModePartial,
     allCarry,
     setAllCarry,
     allCarryLoading,
     setAllCarryLoading,
     rerunningAll,
     setRerunningAll,
-    carryScope,
-    setCarryScope,
-    carryAllScope,
     uploadedCount,
     allFilesUploaded,
     busy,
@@ -715,30 +625,11 @@ export function ReportProvider({ children }) {
     excessRows,
     cigEntries,
     rowById,
-    cigAllRows,
-    cigCarryEntries,
-    cigCarryRows,
     collectionShown,
-    carryShown,
     partialShown,
-    carryVisible,
-    setCarryVisible,
-    carryStats,
-    allCarryRows,
-    allCigEntries,
-    allRowById,
-    allCigRows,
-    allShown,
-    allColumns,
-    allVisible,
-    setAllVisible,
-    allStats,
     allTotal,
     rerunMatched,
     dash,
-    colVisible,
-    setColVisible,
-    cigStats,
     dashCarryCount,
     bankColumns,
     documentTotal,

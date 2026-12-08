@@ -1,4 +1,4 @@
-"""Password hashing (scrypt, standard library), access tokens (JWT) and refresh-token hashing."""
+"""Password hashing (scrypt/PBKDF2, standard library), access tokens and token hashing."""
 from __future__ import annotations
 
 import base64
@@ -16,6 +16,7 @@ from app.core.config import get_settings
 # scrypt parameters: ~16 MB memory per hash, a fraction of a second. Stored in the hash string,
 # so they can be raised later without breaking existing passwords.
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2 ** 14, 8, 1
+_PBKDF2_ITERATIONS = 600_000
 
 
 def _b64(data: bytes) -> str:
@@ -28,17 +29,29 @@ def _unb64(text: str) -> bytes:
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=32)
-    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${_b64(salt)}${_b64(digest)}"
+    if hasattr(hashlib, "scrypt"):
+        digest = hashlib.scrypt(password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=32)
+        return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${_b64(salt)}${_b64(digest)}"
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, _PBKDF2_ITERATIONS, dklen=32)
+    return f"pbkdf2_sha256${_PBKDF2_ITERATIONS}${_b64(salt)}${_b64(digest)}"
 
 
 def verify_password(password: str, stored: str | None) -> bool:
     try:
-        scheme, n, r, p, salt, digest = (stored or "").split("$")
-        if scheme != "scrypt":
+        parts = (stored or "").split("$")
+        scheme = parts[0]
+        if scheme == "scrypt":
+            _, n, r, p, salt, digest = parts
+            if not hasattr(hashlib, "scrypt"):
+                return False
+            expected = _unb64(digest)
+            actual = hashlib.scrypt(password.encode(), salt=_unb64(salt), n=int(n), r=int(r), p=int(p), dklen=len(expected))
+        elif scheme == "pbkdf2_sha256":
+            _, iterations, salt, digest = parts
+            expected = _unb64(digest)
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode(), _unb64(salt), int(iterations), dklen=len(expected))
+        else:
             return False
-        expected = _unb64(digest)
-        actual = hashlib.scrypt(password.encode(), salt=_unb64(salt), n=int(n), r=int(r), p=int(p), dklen=len(expected))
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False

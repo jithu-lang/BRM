@@ -22,7 +22,7 @@ export default function DropZone({ disabled, busyText, onFiles }) {
         onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; if (picked.length) onFiles(picked) }} />
       <span className="file-icon">↑</span>
       <strong>{disabled ? busyText : dragging ? 'Drop to upload' : 'Drag & drop your files here, or browse'}</strong>
-      <small>Bank statement, collection, challan and cigarette receipt files · CSV, XLSX or XLS · any order</small>
+      <small>Bank statement, food collection, challan and receipt files · CSV, XLSX or XLS · any order</small>
     </label>
   )
 }

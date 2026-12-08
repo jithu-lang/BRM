@@ -27,7 +27,7 @@ export default function UploadPage() {
         <div className="section-heading">
           <div>
             <h2>Upload reconciliation files</h2>
-            <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and shows each file under its own category straight away. Matching with the other files fills in as they are uploaded. One file may also hold several documents, one per tab or stacked in one sheet; each is recognised from its header row and saved under its own category. When the same document appears on several tabs (for example RAW and WITHOUT CIG), only one tab is imported (RAW when present).</p>
+            <p className="helper">Drop the source files in any order. The app reads transaction dates from each file, groups entries under those report dates, and shows each file under its own category straight away. Matching with the other files fills in as they are uploaded. One file may hold several documents across tabs or repeated header sections; all recognized records are imported under their own category.</p>
           </div>
           <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>{uploadedCount} of 4</span>
         </div>
@@ -59,7 +59,7 @@ export default function UploadPage() {
       </section>
 
       <section className="panel">
-        <div className="section-heading"><div><h2>Uploaded documents</h2><p className="helper">Delete removes that file and clears reports built from it. Other source files for the affected dates stay available.</p></div></div>
+        <div className="section-heading"><div><h2>Uploaded documents</h2><p className="helper">Delete removes this file’s records for the selected report date and clears that date’s saved report. Records for its other dates remain available.</p></div></div>
         <div className="uploaded-list">
           {FILE_ROLES.map((role, i) => {
             const up = uploadedFiles[role.key]
@@ -72,7 +72,7 @@ export default function UploadPage() {
                   {up && <small>{(up.file_size / 1024).toFixed(1)} KB</small>}
                 </div>
                 <span className={`status-label ${up ? 'status-done' : 'status-pending'}`}>{up ? 'Uploaded' : 'Pending'}</span>
-                {up && can.admin && <button type="button" className="delete-upload" title={`Delete ${role.label} and clear reports built from it`} aria-label={`Delete ${role.label}`} disabled={uploading || busy || Boolean(deletingUpload)} onClick={() => deleteUpload(up.upload_id)}>
+                {up && can.admin && <button type="button" className="delete-upload" title={`Delete ${role.label} records for the selected date`} aria-label={`Delete ${role.label} records for this date`} disabled={uploading || busy || Boolean(deletingUpload)} onClick={() => deleteUpload(up.upload_id)}>
                   {deletingUpload === up.upload_id ? 'Deleting…' : 'Delete'}
                 </button>}
               </div>

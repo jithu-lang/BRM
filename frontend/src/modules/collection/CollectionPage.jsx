@@ -1,23 +1,19 @@
-import React from 'react'
-import CigSwitch from '../../components/CigSwitch'
+import React, { useState } from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
-import Stats from '../../components/Stats'
-import { CIG_COLUMNS, COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS, CSV_COLUMNS_WITH_SALESMAN } from '../../components/collectionColumns'
-import { display, formatAmount } from '../../lib/format'
+import { COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS, CSV_COLUMNS_WITH_SALESMAN } from '../../components/collectionColumns'
+import { display, formatAmount, formatPlain } from '../../lib/format'
 import { useReport } from '../../app/ReportProvider'
+import { useAuth } from '../../auth/AuthProvider'
 
 export default function CollectionPage() {
+  const [showCarry, setShowCarry] = useState(false)
+  const { can } = useAuth()
   const {
-    cigMode,
-    setCigMode,
     details,
     rows,
     carryRows,
-    collectionShown,
     dash,
-    setColVisible,
-    cigStats,
     dashCarryCount,
     documentTotal,
     collectedTotal,
@@ -25,8 +21,23 @@ export default function CollectionPage() {
     matchedBank,
     recon,
     reconciledBillCount,
-    shownDocumentTotal,
     reconciledPct,
+    carryTableColumns,
+    busy,
+    uploading,
+    allFilesUploaded,
+    rerunning,
+    rerunningAll,
+    allTotal,
+    runReconcile,
+    rerunAll,
+    lastEdit,
+    redoEdit,
+    editSaving,
+    undoEdit,
+    redoEditAction,
+    deletingEntry,
+    deleteEntry,
   } = useReport()
   return (
     <>
@@ -35,7 +46,7 @@ export default function CollectionPage() {
           <div>
             <span className="overview-kicker"><span className="live-dot" /> RECONCILIATION COMPLETE</span>
             <h2>Collection at a glance</h2>
-            <p>{cigMode === 'only' ? 'Cigarette file entries only.' : cigMode === 'both' ? 'Collection file and cigarette file entries together.' : 'A short summary of the bills and collections.'}</p>
+            <p>A short summary of food collection bills and collected amounts.</p>
           </div>
           <div className="coverage-ring" style={{ '--coverage': `${reconciledPct}%` }} aria-label={`${reconciledPct.toFixed(1)} percent of documents reconciled`}>
             <div><strong>{reconciledPct.toFixed(0)}%</strong><span>reconciled</span></div>
@@ -69,8 +80,8 @@ export default function CollectionPage() {
           <article className="metric-card metric-documents">
             <span className="metric-icon">↗</span>
             <span className="metric-label">Document value</span>
-            <strong>{formatAmount(shownDocumentTotal)}</strong>
-            <small>Across {(cigMode === 'without' ? rows.length : collectionShown.length).toLocaleString('en-IN')} {cigMode === 'without' ? 'collection rows' : 'entries'}</small>
+            <strong>{formatAmount(documentTotal)}</strong>
+            <small>Across {rows.length.toLocaleString('en-IN')} collection rows</small>
           </article>
         </div>
         <div className="overview-bottomline">
@@ -84,37 +95,49 @@ export default function CollectionPage() {
 
       <section className="panel register-panel">
         <ModuleHeader
-          title="Collection details"
+          title="Food collection details"
           subtitle={`Worksheet: ${display(details?.sheet_name)} · Header row: ${display(details?.header_row)} · Instrument number matched: ${matchedBank.toLocaleString('en-IN')} · Carry forward: ${carryRows.length.toLocaleString('en-IN')}`}
           chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} records · ${formatAmount(collectedTotal)} collected`}
         />
         {details?.missing_columns?.length > 0 && (
-          <div className="notice error">Columns not found in the collection file: {details.missing_columns.join(', ')}</div>
+          <div className="notice error">Columns not found in the food collection file: {details.missing_columns.join(', ')}</div>
         )}
-        <CigSwitch value={cigMode} onChange={setCigMode} hint={{ only: 'Showing the cigarette file (receipt register) entries', both: 'Collection file and cigarette file entries in one table' }} />
-        {cigMode !== 'without' && (
-          <Stats items={[
-            ...(cigMode === 'both' ? [['Rows in table', cigStats.rows.toLocaleString('en-IN')]] : []),
-            ['Register entries', cigStats.entries.toLocaleString('en-IN')],
-            ['Matched to bank', cigStats.bank.toLocaleString('en-IN')],
-            ['Mismatched', cigStats.mismatch.toLocaleString('en-IN')],
-            ['Total amount', formatAmount(cigStats.amount)],
-          ]} />
+        <div className="carry-bar carry-scope-bar">
+          <div className="mode-buttons" role="group" aria-label="Food collection rows to show">
+            <button type="button" className={`mode-btn scope-btn ${!showCarry ? 'active' : ''}`} aria-pressed={!showCarry} onClick={() => setShowCarry(false)}>All entries</button>
+            <button type="button" className={`mode-btn scope-btn ${showCarry ? 'active' : ''}`} aria-pressed={showCarry} onClick={() => setShowCarry(true)}>Carry forward · {carryRows.length.toLocaleString('en-IN')}</button>
+          </div>
+          <span className="switch-hint">{showCarry ? 'Showing unmatched food collection entries' : 'Showing all food collection entries'}</span>
+        </div>
+        {showCarry && lastEdit?.target === 'collection' && (
+          <div className="notice undo-bar">
+            <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} · {formatPlain(lastEdit.before?.amount)} → {display(lastEdit.after?.cheque_no)} · {formatPlain(lastEdit.after?.amount)}</span>
+            <button type="button" className="secondary" onClick={undoEdit} disabled={editSaving} title="Ctrl+Z">↶ Undo <kbd>Ctrl+Z</kbd></button>
+          </div>
+        )}
+        {showCarry && !lastEdit && redoEdit?.target === 'collection' && (
+          <div className="notice undo-bar">
+            <span>Undid the correction of <strong>{display(redoEdit.label)}</strong>.</span>
+            <button type="button" className="secondary" onClick={redoEditAction} disabled={editSaving} title="Ctrl+Y">↷ Redo <kbd>Ctrl+Y</kbd></button>
+          </div>
         )}
         <DataTable
-          key={`col-${cigMode}`} onVisibleRows={rowsNow => setColVisible({ mode: cigMode, rows: rowsNow })} columns={cigMode === 'without' ? COLLECTION_COLUMNS_WITH_SALESMAN : CIG_COLUMNS} rows={collectionShown}
-          csvName={cigMode === 'without' ? 'collection_details.csv' : `collection_details_${cigMode}_cigarette.csv`} csvColumns={cigMode === 'without' ? CSV_COLUMNS_WITH_SALESMAN : CSV_COLUMNS}
-          placeholder="Search collection, BRT, outlet, salesman, bill…"
-          emptyText={cigMode === 'only' ? 'No cigarette receipt entries.' : 'No collection rows match the current filters.'} minWidth={1100}
+          key={showCarry ? 'collection-carry' : 'collection-all'}
+          columns={showCarry ? carryTableColumns : COLLECTION_COLUMNS_WITH_SALESMAN} rows={showCarry ? carryRows : rows}
+          csvName={showCarry ? 'food_collection_carry_forward.csv' : 'food_collection_details.csv'} csvColumns={showCarry ? CSV_COLUMNS : CSV_COLUMNS_WITH_SALESMAN}
+          placeholder="Search outlet, salesman, bill, collection…"
+          emptyText={showCarry ? 'No unmatched food collection entries.' : 'No food collection rows match the current filters.'} minWidth={1100}
+          actions={showCarry && <div className="carry-actions">
+            {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !allFilesUploaded || deletingEntry} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}</button>}
+            {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
+          </div>}
         />
-        {cigMode === 'without' && (
-          <div className="footer-totals">
+        <div className="footer-totals">
             <span>Document total <strong>{formatAmount(documentTotal)}</strong></span>
             <span>Collected total <strong>{formatAmount(collectedTotal)}</strong></span>
             {recon && <span>Bills reconciled <strong>{reconciledBillCount.toLocaleString('en-IN')}</strong></span>}
             {recon && <span>Balance <strong>{formatAmount(collectionBalance)}</strong></span>}
-          </div>
-        )}
+        </div>
       </section>
     </>
   )

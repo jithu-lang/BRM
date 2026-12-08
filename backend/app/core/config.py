@@ -106,10 +106,11 @@ class Settings:
             "login_ip": RateLimit(_int("RATE_LOGIN_PER_HOUR", 20, 1), 3600),
             "refresh": RateLimit(_int("RATE_REFRESH_PER_MINUTE", 30, 1), 60),
             "upload": RateLimit(_int("RATE_UPLOAD_PER_MINUTE", 10, 1), 60),
-            "reconcile": RateLimit(_int("RATE_RECONCILE_PER_MINUTE", 10, 1), 60),
+            "reconcile": RateLimit(_int("RATE_RECONCILE_PER_MINUTE", 60, 1), 60),
             "rerun_all": RateLimit(_int("RATE_RERUN_ALL_PER_MINUTE", 2, 1), 60),
             "read": RateLimit(_int("RATE_READ_PER_MINUTE", 120, 1), 60),
             "admin": RateLimit(_int("RATE_ADMIN_PER_MINUTE", 30, 1), 60),
+            "delete_upload": RateLimit(_int("RATE_DELETE_UPLOAD_PER_MINUTE", 120, 1), 60),
         }
 
 
