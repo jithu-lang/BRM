@@ -1,4 +1,4 @@
-"""The four imported document tables: one row per spreadsheet row of each upload.
+"""Imported document tables: one row per spreadsheet row of each upload.
 
 Column names must match ROLE_HEADERS in app/modules/uploads/parsing/roles.py.
 Indexes follow the queries in sources/repository.py (upload + business date, ordered by id) and the
@@ -55,8 +55,8 @@ class BankStatementRow(Base):
     statement_day = Column(Date, nullable=True, index=True)  # the day this row is shown under
 
 
-class CollectionRow(Base):
-    __tablename__ = "collection_rows"
+class FoodCollectionRow(Base):
+    __tablename__ = "food_collection_rows"
     __table_args__ = (
         Index("ix_collection_rows_upload_id_id", "upload_id", "id"),
         Index("ix_collection_rows_upload_date", "upload_id", "collection_date"),
@@ -105,6 +105,10 @@ class CollectionRow(Base):
     collection_creation_date = _dt()
 
 
+# Keep the existing Python import name for matching and carry-forward integrations.
+CollectionRow = FoodCollectionRow
+
+
 class ChallanRow(Base):
     __tablename__ = "challan_rows"
     __table_args__ = (
@@ -124,8 +128,8 @@ class ChallanRow(Base):
     cheque_amount = _num()
 
 
-class CigaretteReceiptRow(Base):
-    __tablename__ = "cigarette_receipt_rows"
+class ReceiptRow(Base):
+    __tablename__ = "receipt_rows"
     __table_args__ = (
         Index("ix_cig_rows_upload_id_id", "upload_id", "id"),
         Index("ix_cig_rows_upload_date", "upload_id", "vr_date"),
@@ -150,3 +154,7 @@ class CigaretteReceiptRow(Base):
     ins_no = _str()
     ins_date = _dt()
     ins_amount = _num()
+
+
+# Keep the existing Python import name for matching and carry-forward integrations.
+CigaretteReceiptRow = ReceiptRow

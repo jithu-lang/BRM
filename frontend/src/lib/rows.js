@@ -20,7 +20,7 @@ export function buildCigRows(entries, rowById) {
     // Bill amount in the cigarette table is the register's Debit amount. When one entry covers
     // several bills each bill keeps its own amount, so totals are not counted twice.
     const debit = safeNumber(e.debit) > 0 ? e.debit : e.amount
-    const cig = { entry: i, register_row_id: e.row_id, bank_matched: Boolean(e.bank_matched), pending: Boolean(e.pending), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null, matched_by: e.matched_rerun_all ? e.bank_matched_by : null }
+    const cig = { entry: i, register_row_id: e.row_id, ins_no: e.ins_no, debit: e.debit ?? e.amount, bank_matched: Boolean(e.bank_matched), pending: Boolean(e.pending), collection_matched: Boolean(e.collection_matched), amount: e.amount, transaction_no: e.bank_transaction_no || null, matched_by: e.matched_rerun_all ? e.bank_matched_by : null }
     const day = e.report_date ? { report_date: e.report_date } : {}
     const found = (e.collection_row_ids || []).map(id => rowById.get(id)).filter(Boolean)
     if (found.length) {

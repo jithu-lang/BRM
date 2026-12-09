@@ -1,5 +1,4 @@
 import React from 'react'
-import CigSwitch from '../../components/CigSwitch'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
 import Stats from '../../components/Stats'
@@ -28,8 +27,6 @@ const PARTIAL_COLUMNS = [
 
 export default function PartialPage() {
   const {
-    cigModePartial,
-    setCigModePartial,
     partialShown,
   } = useReport()
   return (
@@ -40,17 +37,15 @@ export default function PartialPage() {
           subtitle="Bills where the collected amount is less than the bill amount."
           chip={`${partialShown.length.toLocaleString('en-IN')} bills`}
         />
-        <CigSwitch value={cigModePartial} onChange={setCigModePartial} hint={{ only: 'Showing bills linked to a cigarette file (BRT) entry', both: 'Bills with and without a cigarette file (BRT) entry' }} />
         <Stats items={[
           ['Partially paid bills', partialShown.length.toLocaleString('en-IN')],
           ['Collected so far', formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.collected_amount), 0))],
           ['Balance due', formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.balance), 0))],
         ]} />
         <DataTable
-          key={`partial-${cigModePartial}`}
           columns={PARTIAL_COLUMNS} rows={partialShown} csvName="partially_paid.csv"
           placeholder="Search outlet, salesman, bill, BRT…"
-          emptyText={cigModePartial === 'only' ? 'No partially paid bills are linked to a cigarette register entry.' : 'No partially paid bills.'} minWidth={1100}
+          emptyText="No partially paid bills." minWidth={1100}
         />
       </section>
     </>

@@ -25,6 +25,12 @@ class CarryEditRequest(BaseModel):
     amount: float  # corrected collected amount (collection row) or Debit amount (register row)
 
 
+class CarryDeleteRequest(BaseModel):
+    report_date: str
+    target: Literal["collection", "cigarette"]
+    row_id: int
+
+
 class UndoRequest(BaseModel):
     report_date: str
 
@@ -36,6 +42,14 @@ def edit_entry(payload: CarryEditRequest, response: Response, user: CurrentUser 
     response.headers["Cache-Control"] = NO_STORE
     return service.edit_entry(db, user.actor, payload.report_date, payload.target, payload.row_id,
                               payload.cheque_no, payload.amount)
+
+
+@router.post("/delete")
+def delete_entry(payload: CarryDeleteRequest, response: Response, user: CurrentUser = Depends(can_edit),
+                 _=Depends(rate_limit("reconcile")), db=Depends(get_db)):
+    """Delete one source row, then rebuild and save the report for its date."""
+    response.headers["Cache-Control"] = NO_STORE
+    return service.delete_entry(db, user.actor, payload.report_date, payload.target, payload.row_id)
 
 
 @router.post("/undo")

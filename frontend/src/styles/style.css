@@ -291,6 +291,8 @@ footer { text-align: center; color: #8b97a7; font-size: 12px; padding: 24px 0; }
 th.narrow { width: 44px; min-width: 44px; }
 .icon-btn { border: 1px solid #d5dee9; background: #fff; color: #36506b; border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 15px; line-height: 1; }
 .icon-btn:hover { background: #dcefeb; color: #126c61; border-color: #2f8f78; }
+.icon-btn.danger { color: #a33b3b; border-color: #e5b9b9; }
+.icon-btn.danger:hover { background: #fff1f1; color: #a33b3b; border-color: #cf7777; }
 .icon-btn:focus-visible { outline: 0; box-shadow: 0 0 0 3px rgba(67, 138, 121, .3); }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(20, 32, 46, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
 .modal { background: #fff; border-radius: 14px; padding: 22px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(20, 32, 46, .3); }

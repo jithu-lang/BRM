@@ -74,7 +74,7 @@ def bank_statement_details_from_rows(
 ) -> dict:
     """Every column of the uploaded bank sheet plus the linked collection number and BRT no/date.
 
-    pending=True means the Collection File is not uploaded yet, so an unlinked credit is
+    pending=True means the Food Collection File is not uploaded yet, so an unlinked credit is
     "Pending" (waiting for the file) rather than "Unmatched".
     """
     links: dict[int, list[str]] = {}

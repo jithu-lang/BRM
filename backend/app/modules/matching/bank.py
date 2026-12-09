@@ -101,14 +101,16 @@ def build_bank_particulars(
             result[row.id] = {
                 "source": "collection_file", "status": "unmatched", "matched": False,
                 "kind": "Cheque / reference number", "reference": None,
-                "reason": "The collection file has a date in the cheque/reference field; no transaction was matched. Correct the reference to reconcile this entry.",
+
+               "reason": "The collection/food collection file has a date in the cheque/reference field; no transaction was matched. Correct the reference to reconcile this entry.",
+
             }
             continue
         key = alnum(cheque)
         if not key:
             result[row.id] = {
                 "source": None, "status": "unmatched", "matched": False, "kind": None,
-                "reference": None, "reason": "No cheque / reference number in the collection file",
+                "reference": None, "reason": "No cheque / reference number in the food collection file",
             }
             continue
         group_total = totals.get(key, 0.0)

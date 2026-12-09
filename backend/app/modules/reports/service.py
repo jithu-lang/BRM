@@ -21,9 +21,9 @@ from app.modules.uploads.service import latest_uploads_for_date, upload_counts_b
 
 REQUIRED_ROLES = {
     "bank_statement": "Bank Statement",
-    "collection_sheet": "Collection File",
+    "collection_sheet": "Food Collection File",
     "challan_statement": "Challan File",
-    "cig_receipt_sheet": "Cigarette Receipts",
+    "cig_receipt_sheet": "Receipt File",
 }
 
 
