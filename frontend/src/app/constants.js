@@ -5,6 +5,28 @@ export const FILE_ROLES = [
   { key: 'cig_receipt_sheet', label: 'Receipt File', description: 'Receipt register' },
 ]
 
+// TMB / HDFC account documents. Stored and shown on their own; not part of the four-file
+// reconciliation, so they never change the "files ready" count or the matching.
+export const ACCOUNT_FILE_ROLES = [
+  { key: 'tmb_receipt', label: 'TMB Statement of Account', description: 'Receipts booked to the TMB account' },
+  { key: 'hdfc_receipt', label: 'HDFC Statement of Account', description: 'Receipts booked to the HDFC account' },
+  { key: 'tmb_bank_statement', label: 'TMB Bank Statement', description: 'TMB bank statement (Bank Statement format)' },
+  { key: 'hdfc_bank_statement', label: 'HDFC Bank Statement', description: 'HDFC bank statement (Bank Statement format)' },
+]
+
+// The two banks offered as buttons in the Bank Statement and Receipt Details modules.
+export const BANK_ACCOUNTS = [
+  { key: 'tmb', label: 'TMB' },
+  { key: 'hdfc', label: 'HDFC' },
+]
+
+// Upload type list: '' = recognise each document from its header row (the default).
+export const UPLOAD_TYPES = [
+  { key: '', label: 'Detect from headers (recommended)' },
+  ...FILE_ROLES,
+  ...ACCOUNT_FILE_ROLES,
+]
+
 // `admin: true` items are shown to admins only; `account` is reached from the sidebar footer.
 export const NAV = [
   { key: 'upload', label: 'Upload Files', icon: '↑' },

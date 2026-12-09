@@ -17,6 +17,9 @@ import { ReportProvider, useReport } from './ReportProvider'
 import { formatDay, formatStamp } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 
+// Pages that render without a saved report (their TMB / HDFC tables do not need one).
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt'])
+
 export default function App() {
   return (
     <ReportProvider>
@@ -133,13 +136,14 @@ function Shell() {
         {error && <div className="notice error">{error}</div>}
         {view === 'upload' && <UploadPage />}
 
-        {dateScoped && view !== 'carry' && !result && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}
+        {/* Bank Statement and Receipt Details also show the TMB / HDFC documents, which need no report. */}
+        {dateScoped && !PAGES_WITHOUT_REPORT.has(view) && !result && (restoring ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}
 
         {view === 'collection' && result && <CollectionPage />}
 
-        {view === 'receipt' && result && <ReceiptPage />}
+        {view === 'receipt' && <ReceiptPage />}
 
-        {view === 'bank' && result && <BankPage />}
+        {view === 'bank' && <BankPage />}
 
         {view === 'partial' && result && <PartialPage />}
 

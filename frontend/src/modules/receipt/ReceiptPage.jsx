@@ -8,14 +8,34 @@ import { buildCigRows } from '../../lib/rows'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
+import { BANK_ACCOUNTS } from '../../app/constants'
+import AccountSwitch from '../bankAccounts/AccountSwitch'
+import AccountEntriesTable from '../bankAccounts/AccountEntriesTable'
+
+const SOURCES = [{ key: 'register', label: 'Receipt register' }, ...BANK_ACCOUNTS]
 
 export default function ReceiptPage() {
+  const [source, setSource] = useState('register') // 'register' | 'tmb' | 'hdfc'
+  const bank = BANK_ACCOUNTS.find(b => b.key === source)
+  if (bank) {
+    return <section className="panel register-panel">
+      <ModuleHeader title={`${bank.label} receipt details`} subtitle={`Receipts in the ${bank.label} Statement of Account for this date.`} />
+      <AccountSwitch label="Receipt entries to show" options={SOURCES} value={source} onChange={setSource}
+        hint={`Showing the ${bank.label} Statement of Account`} />
+      <AccountEntriesTable key={bank.key} bank={bank.key} kind="receipt" />
+    </section>
+  }
+  return <RegisterReceipts source={source} onSource={setSource} />
+}
+
+// The receipt register (reconciled with the bank statement), unchanged.
+function RegisterReceipts({ source, onSource }) {
   const [showCarry, setShowCarry] = useState(false)
   const { can } = useAuth()
   const {
     cigEntries = [], rowById, rerunMatched, busy, uploading, allFilesUploaded, rerunning, rerunningAll,
     allTotal, runReconcile, rerunAll, lastEdit, redoEdit, editSaving, undoEdit, redoEditAction,
-    deletingEntry, deleteEntry, setEditing,
+    deletingEntry, deleteEntry, setEditing, result, restoring, goUpload,
   } = useReport()
   const visibleEntries = useMemo(
     () => showCarry ? cigEntries.filter(entry => !entry.bank_matched && !entry.pending) : cigEntries,
@@ -28,6 +48,14 @@ export default function ReceiptPage() {
 
   return <section className="panel register-panel">
     <ModuleHeader title="Receipt details" subtitle="Receipt register entries linked to their food collection and bank records." chip={`${tableRows.length.toLocaleString('en-IN')} rows`} />
+    <AccountSwitch label="Receipt entries to show" options={SOURCES} value={source} onChange={onSource} hint="Showing the receipt register" />
+    {!result && (
+      <div className="empty-state inline-empty">
+        <p className="helper">{restoring ? 'Loading saved report…' : 'No reconciled receipt register for this date yet. The TMB and HDFC buttons show those Statements of Account on their own.'}</p>
+        {!restoring && <button type="button" className="primary" onClick={goUpload}>Go to Upload & Reconcile</button>}
+      </div>
+    )}
+    {result && <>
     <div className="carry-bar carry-scope-bar">
       <div className="mode-buttons" role="group" aria-label="Receipt entries to show">
         <button type="button" className={`mode-btn scope-btn ${!showCarry ? 'active' : ''}`} aria-pressed={!showCarry} onClick={() => setShowCarry(false)}>All entries</button>
@@ -65,5 +93,6 @@ export default function ReceiptPage() {
         {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !allFilesUploaded || deletingEntry} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}</button>}
         {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
       </div>} />
+    </>}
   </section>
 }
