@@ -1,12 +1,12 @@
 """Rename collection source tables to their new module names.
 
-Revision ID: 0005_food_collection_receipt_tables
+Revision ID: 0005_food_receipt
 Revises: 0004_carry_forward_import
 """
 from alembic import op
 
 
-revision = "0005_food_collection_receipt_tables"
+revision = "0005_food_receipt"
 down_revision = "0004_carry_forward_import"
 branch_labels = None
 depends_on = None

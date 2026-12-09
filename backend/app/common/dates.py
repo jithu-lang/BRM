@@ -12,6 +12,11 @@ ROLE_DATE_FIELDS = {
     "collection_sheet": ("collection_date",),
     "challan_statement": ("cheque_date",),
     "cig_receipt_sheet": ("vr_date", "ref_date", "ins_date"),
+    # TMB / HDFC account documents (displayed only; matching not defined yet)
+    "tmb_receipt": ("voucher_date", "ref_date", "instrument_date"),
+    "hdfc_receipt": ("voucher_date", "ref_date", "instrument_date"),
+    "tmb_bank_statement": ("statement_day", "statement_date", "value_date"),
+    "hdfc_bank_statement": ("statement_day", "statement_date", "value_date"),
 }
 
 

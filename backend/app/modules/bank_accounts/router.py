@@ -1,0 +1,31 @@
+"""/api/bank-reconciliation/bank-entries  TMB / HDFC Statement of Account and bank statement rows."""
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, Request
+
+from app.common.dates import parse_report_date
+from app.core.cache import cached_json
+from app.core.database import get_db
+from app.core.rate_limit import rate_limit
+from app.modules.auth.dependencies import any_user
+from app.modules.auth.service import CurrentUser
+from app.modules.bank_accounts import service
+
+router = APIRouter(prefix="/api/bank-reconciliation", tags=["TMB / HDFC accounts"])
+
+
+@router.get("/bank-entries")
+def bank_entries(
+    request: Request,
+    bank: Literal["tmb", "hdfc"],
+    kind: Literal["receipt", "statement"],
+    date: Optional[str] = None,
+    _: CurrentUser = Depends(any_user),
+    __=Depends(rate_limit("read")),
+    db=Depends(get_db),
+):
+    """kind=receipt: Statement of Account (receipts); kind=statement: bank statement."""
+    day = parse_report_date(date)
+    return cached_json(request, f"bank-entries:{bank}:{kind}:{day}", lambda: service.entries(db, day, bank, kind))
