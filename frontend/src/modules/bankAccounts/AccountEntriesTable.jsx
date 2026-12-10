@@ -1,0 +1,140 @@
+import React, { useMemo } from 'react'
+import DataTable from '../../components/DataTable'
+import Stats from '../../components/Stats'
+import { ACCOUNT_FILE_ROLES } from '../../app/constants'
+import { formatAmount, formatPlain, has } from '../../lib/format'
+import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
+import { useBankEntries } from './useBankEntries'
+
+// Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
+// for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
+// Statement of Account tables also show each entry's match status against the bank statement.
+export default function AccountEntriesTable({ bank, kind }) {
+  const { data, loading, error } = useBankEntries(bank, kind)
+  const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
+  const label = ACCOUNT_FILE_ROLES.find(r => r.key === role)?.label || role
+  const layout = kind === 'receipt' ? RECEIPT_TABLE_COLUMNS : STATEMENT_TABLE_COLUMNS
+
+  const { columns, csvColumns } = useMemo(() => {
+    const keys = data?.columns || []
+    const picked = layout || keys.map(header => ({ header, label: header, amount: AMOUNT_HEADER.test(String(header).trim()) }))
+    const built = picked.map((col, index) => buildColumn(col, index, keys))
+    // CSV: one column per sheet field (not the stacked cells), so it opens cleanly in Excel.
+    const csv = built.flatMap(col => [
+      ...col.lines.map(line => [line.header, r => text(line.get(r))]),
+      ...(col.creditKey ? [[col.creditKey, r => text(r.values?.[col.creditKey])]] : []),
+    ])
+    if (kind === 'receipt') {
+      built.push(MATCH_COLUMN)
+      csv.push(['Match status', r => r.match?.status || ''], ['Rule', r => r.match?.rule || ''],
+        ['Bank date', r => r.match?.bank?.date || ''], ['Bank Chq No', r => r.match?.bank?.chq_no || ''],
+        ['Bank remarks', r => r.match?.bank?.remarks || ''], ['Match note', r => r.match?.reason || ''])
+    }
+    return { columns: built, csvColumns: csv }
+  }, [layout, data, kind])
+
+  const rows = data?.rows || []
+  const fileName = data?.upload?.file_name
+  const summary = data?.match_summary
+  return (
+    <>
+      <Stats items={[
+        ['Entries', rows.length.toLocaleString('en-IN')],
+        ['Debit total', formatAmount(data?.totals?.debit)],
+        ['Credit total', formatAmount(data?.totals?.credit)],
+        ...(summary ? [
+          ['Matched', (summary.Matched || 0).toLocaleString('en-IN')],
+          ['Amount matched', (summary['Amount matched'] || 0).toLocaleString('en-IN')],
+          ['Not matched', (summary['Not matched'] || 0).toLocaleString('en-IN')],
+        ] : []),
+        ['File', fileName || '—'],
+      ]} />
+      {summary && rows.length > 0 && summary.bank_rows_searched === 0 && (
+        <div className="notice warn">No {bank.toUpperCase()} bank statement is uploaded for these dates, so every entry shows Not matched.</div>
+      )}
+      {error && <div className="notice error">{error}</div>}
+      <DataTable
+        key={`${role}-${columns.length}`}
+        columns={columns} rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
+        placeholder={`Search ${label} entries…`}
+        emptyText={loading ? 'Loading…' : fileName ? `No ${label} entries for this date.` : `No ${label} uploaded for this date. Upload it on the Upload Files page.`}
+        minWidth={layout ? 1180 : Math.max(1100, columns.length * 130)}
+      />
+    </>
+  )
+}
+
+const BADGE = { Matched: 'ok', 'Amount matched': 'warn', 'Not matched': 'bad' }
+const money = v => (Number(v) ? formatPlain(v) : '')
+
+// Match status of a Statement of Account entry against the bank statement (rules: backend matching.py).
+const MATCH_COLUMN = {
+  key: 'match',
+  label: 'Match status',
+  text: r => [r.match?.status, r.match?.rule, r.match?.bank?.chq_no, r.match?.bank?.remarks].filter(Boolean).join(' '),
+  render: r => {
+    const m = r.match
+    if (!m) return <span className="none">—</span>
+    const b = m.bank
+    return <div className="stacked-cell match-cell" title={m.reason || undefined}>
+      <span className={`badge ${BADGE[m.status] || 'muted'}`}>{m.status}</span>
+      <span className="stack-line match-rule">{m.rule} rule{m.reference ? ` · ref ${m.reference}` : ''}</span>
+      {b && <span className="stack-line">Bank {b.date || ''} · {money(m.compared_with === 'bank debit' ? b.debit : b.credit)}</span>}
+      {b && (b.chq_no || b.remarks) && <span className="stack-line match-bank">{[b.chq_no && `Chq ${b.chq_no}`, b.remarks].filter(Boolean).join(' · ')}</span>}
+      {m.reason && <span className="stack-line match-reason">{m.reason}</span>}
+    </div>
+  },
+}
+
+const norm = h => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const text = v => (has(v) ? String(v) : '')
+
+// dd/mm/yyyy (or yyyy-mm-dd) → sortable number; null when the value is not a date.
+function dateKey(v) {
+  const s = text(v).trim()
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/)
+  if (m) return Number(m[3].length === 2 ? `20${m[3]}` : m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1])
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return m ? Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]) : null
+}
+
+// One table column from a layout entry: a stack of sheet fields, searchable and sortable.
+function buildColumn(col, index, keys) {
+  const byNorm = new Map(keys.map(k => [norm(k), k]))
+  const specs = col.lines || [col.header]
+  const lines = specs.map(spec => {
+    const want = typeof spec === 'string' ? spec : spec.header
+    const key = byNorm.get(norm(want)) || want
+    return { header: want, strong: Boolean(spec?.strong), get: r => r.values?.[key] }
+  })
+  const first = lines[0]
+  const creditKey = col.creditLine ? (byNorm.get(norm(col.creditLine)) || col.creditLine) : null
+  const value = col.amount
+    ? r => Number(first.get(r)) || (creditKey ? Number(r.values?.[creditKey]) || 0 : 0)
+    : /date|dt$/i.test(norm(first.header)) ? r => dateKey(first.get(r)) ?? 0 : undefined
+  return {
+    key: `c${index}:${col.label}`,
+    label: col.label,
+    lines,
+    creditKey,
+    center: Boolean(col.amount),
+    value,
+    text: r => [...lines.map(l => text(l.get(r))), creditKey ? text(r.values?.[creditKey]) : ''].filter(Boolean).join(' '),
+    render: r => {
+      if (col.amount) {
+        const v = first.get(r)
+        const cr = creditKey ? r.values?.[creditKey] : null
+        if (!has(v) && !Number(cr)) return <span className="none">—</span>
+        return <div className="stacked-cell">
+          {(has(v) && (Number(v) || !Number(cr))) && <span className="amt account-amount">{typeof v === 'number' ? formatPlain(v) : String(v)}</span>}
+          {Number(cr) ? <span className="amt account-amount credit-line">Cr {formatPlain(cr)}</span> : null}
+        </div>
+      }
+      const shown = lines.filter(l => has(l.get(r)))
+      if (!shown.length) return <span className="none">—</span>
+      return <div className="stacked-cell">
+        {shown.map(l => <span key={l.header} className={l.strong ? 'stack-line strong' : 'stack-line'}>{String(l.get(r))}</span>)}
+      </div>
+    },
+  }
+}

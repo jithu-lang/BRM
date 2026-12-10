@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import DropZone from '../../components/DropZone'
-import { FILE_ROLES } from '../../app/constants'
+import { ACCOUNT_FILE_ROLES, FILE_ROLES, UPLOAD_TYPES } from '../../app/constants'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { API_BASE, apiFetch } from '../../api/client'
@@ -293,8 +293,27 @@ function HistoryTable({
 }
 
 
+// One uploaded-document line: file name, size, status, and Delete for admins.
+function UploadedLine({ role, index, up, can, disabled, deletingUpload, deleteUpload }) {
+  return (
+    <div className={`uploaded-file ${up ? 'uploaded' : 'waiting'}`}>
+      <div className="file-status-icon">{up ? '✓' : index + 1}</div>
+      <div className="uploaded-file-details">
+        <span className="uploaded-role">{role.label}</span>
+        <strong>{up?.filename || 'Awaiting upload'}</strong>
+        {up && <small>{(up.file_size / 1024).toFixed(1)} KB</small>}
+      </div>
+      <span className={`status-label ${up ? 'status-done' : 'status-pending'}`}>{up ? 'Uploaded' : 'Pending'}</span>
+      {up && can.admin && <button type="button" className="delete-upload" title={`Delete ${role.label} records for the selected date`} aria-label={`Delete ${role.label} records for this date`} disabled={disabled} onClick={() => deleteUpload(up.upload_id)}>
+        {deletingUpload === up.upload_id ? 'Deleting…' : 'Delete'}
+      </button>}
+    </div>
+  )
+}
+
 export default function UploadPage() {
   const { can } = useAuth()
+  const [uploadType, setUploadType] = useState('') // '' = detect each document from its header row
   const {
     dates,
     uploadLog,
@@ -477,11 +496,20 @@ export default function UploadPage() {
           </span>
         </div>
 
+        {can.edit && (
+          <label className="upload-type">
+            <span className="field-label">Document type</span>
+            <select className="role-select" value={uploadType} onChange={e => setUploadType(e.target.value)} disabled={uploading || busy}>
+              {UPLOAD_TYPES.map(type => <option key={type.key} value={type.key}>{type.label}</option>)}
+            </select>
+            <small className="helper">Documents are recognised from their header row, not the file name. TMB and HDFC bank statements use the Bank Statement header: they are told apart by the bank name above the header. If a statement does not show it, pick its type here.</small>
+          </label>
+        )}
         {can.edit ? (
           <DropZone
             disabled={uploading || busy}
             busyText={uploading ? 'Uploading and checking files…' : 'Reconciling…'}
-            onFiles={processFiles}
+            onFiles={files => processFiles(files, uploadType)}
           />
         ) : (
           <div className="notice warn">
@@ -541,38 +569,45 @@ export default function UploadPage() {
         </div>
 
         <div className="uploaded-list">
-          {FILE_ROLES.map((role, index) => {
-            const up = uploadedFiles[role.key]
+          {FILE_ROLES.map((role, i) => (
+            <UploadedLine
+              key={role.key}
+              role={role}
+              index={i}
+              up={uploadedFiles[role.key]}
+              can={can}
+              disabled={uploading || busy || Boolean(deletingUpload)}
+              deletingUpload={deletingUpload}
+              deleteUpload={deleteUpload}
+            />
+          ))}
+        </div>
+      </section>
 
-            return (
-              <div
-                className={`uploaded-file ${up ? 'uploaded' : 'waiting'}`}
-                key={role.key}
-              >
-                <div className="file-status-icon">{up ? '✓' : index + 1}</div>
-                <div className="uploaded-file-details">
-                  <span className="uploaded-role">{role.label}</span>
-                  <strong>{up?.filename || 'Awaiting upload'}</strong>
-                  {up && <small>{(up.file_size / 1024).toFixed(1)} KB</small>}
-                </div>
-                <span className={`status-label ${up ? 'status-done' : 'status-pending'}`}>
-                  {up ? 'Uploaded' : 'Pending'}
-                </span>
-                {up && can.admin && (
-                  <button
-                    type="button"
-                    className="delete-upload"
-                    title={`Delete ${role.label} records for the selected date`}
-                    aria-label={`Delete ${role.label} records for this date`}
-                    disabled={uploading || busy || Boolean(deletingUpload)}
-                    onClick={() => deleteUpload(up.upload_id)}
-                  >
-                    {deletingUpload === up.upload_id ? 'Deleting…' : 'Delete'}
-                  </button>
-                )}
-              </div>
-            )
-          })}
+      <section className="panel">
+        <div className="section-heading">
+          <div>
+            <h2>TMB and HDFC documents</h2>
+            <p className="helper">
+              Shown under the TMB and HDFC buttons of the Receipt Details and
+              Bank Statement modules. They are not part of the four-file
+              reconciliation yet.
+            </p>
+          </div>
+        </div>
+        <div className="uploaded-list">
+          {ACCOUNT_FILE_ROLES.map((role, i) => (
+            <UploadedLine
+              key={role.key}
+              role={role}
+              index={i}
+              up={uploadedFiles[role.key]}
+              can={can}
+              disabled={uploading || busy || Boolean(deletingUpload)}
+              deletingUpload={deletingUpload}
+              deleteUpload={deleteUpload}
+            />
+          ))}
         </div>
       </section>
 
@@ -581,7 +616,7 @@ export default function UploadPage() {
           <div>
             <h2>Uploaded files by date</h2>
             <p className="helper">
-              View the uploaded files and matched percentage for every report date.
+              View the uploaded files and matched entry counts for every report date.
             </p>
           </div>
           <button type="button" className="secondary history-refresh" onClick={refreshDates}>

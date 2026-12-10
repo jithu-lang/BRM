@@ -683,3 +683,18 @@ button.rerun.secondary-rerun:not(:disabled):hover { background: #e3f2eb; }
     align-items: flex-start;
   }
 }
+
+/* ---- TMB / HDFC documents ---- */
+.upload-type { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; }
+.upload-type .role-select { max-width: 420px; }
+.upload-type .helper { margin: 0; max-width: 820px; }
+.account-switch { margin-bottom: 10px; }
+.inline-empty { padding: 28px 16px; }
+.bill-table .account-amount { display: block; text-align: right; margin-top: 0; }
+.stacked-cell { display: flex; flex-direction: column; gap: 3px; white-space: normal; }
+.stacked-cell .stack-line.strong { font-weight: 600; }
+td.center .account-amount { text-align: center; }
+.match-cell { min-width: 220px; }
+.match-cell .match-rule { color: #6c7d92; font-size: 11px; }
+.match-cell .match-bank, .match-cell .match-reason { color: #6c7d92; font-size: 11px; }
+.account-amount.credit-line { color: #a33d35; font-weight: 600; }

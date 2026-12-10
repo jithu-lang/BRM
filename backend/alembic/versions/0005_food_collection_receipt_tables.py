@@ -1,6 +1,6 @@
 """Rename collection source tables to their new module names.
 
-Revision ID: 0005_food_collection_receipt_tables
+Revision ID: 0005_food_receipt_tables
 Revises: 0004_carry_forward_import
 """
 from alembic import op

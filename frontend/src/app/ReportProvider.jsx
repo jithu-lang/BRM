@@ -146,7 +146,8 @@ export function ReportProvider({ children }) {
 
   // Uploads are grouped by transaction date returned by the server, not the
   // date selected when the source workbook was dropped.
-  async function processFiles(fileList) {
+  // role: '' = recognise each document from its header row; otherwise store every file as that type.
+  async function processFiles(fileList, role = '') {
     if (uploading || busy) return
     const files = Array.from(fileList || [])
     if (!files.length) return
@@ -170,6 +171,7 @@ export function ReportProvider({ children }) {
       patch(i, { status: 'uploading', message: 'Checking format…' })
       const form = new FormData()
       form.append('report_date', uploadDay)
+      if (role) form.append('role', role)
       form.append('file', files[i])
       try {
         const response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store' })

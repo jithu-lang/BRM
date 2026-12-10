@@ -20,6 +20,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.auth.service import bootstrap_admin, cleanup_sessions
+from app.modules.bank_accounts.router import router as bank_accounts_router
 from app.modules.carry_forward.router import router as carry_forward_router
 from app.modules.reports.router import router as reports_router
 from app.modules.reports.service import backfill_report_uploads
@@ -84,7 +85,8 @@ def create_app() -> FastAPI:
             logger.exception("Database health check failed")
             raise HTTPException(status_code=503, detail="Database connection failed") from exc
 
-    for router in (auth_router, uploads_router, reports_router, carry_forward_router, audit_router):
+    for router in (auth_router, uploads_router, reports_router, carry_forward_router, audit_router,
+                   bank_accounts_router):
         app.include_router(router)
     return app
 
