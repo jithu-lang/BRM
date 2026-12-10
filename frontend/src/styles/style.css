@@ -383,3 +383,303 @@ button.rerun.secondary-rerun:not(:disabled):hover { background: #e3f2eb; }
 .pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
 .pager .row-count { margin-right: 0; }
 @media print { .side-user, .audit-filters, .pager { display: none; } }
+.uploaded-history-section {
+  margin-top: 24px;
+}
+
+.upload-history-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.upload-history-panel {
+  min-width: 0;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #e1e8e7;
+  border-radius: 14px;
+}
+
+.upload-history-panel h3 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  color: #193b34;
+}
+
+.upload-history-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.upload-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.upload-history-table th {
+  padding: 12px 10px;
+  background: #f0f5fa;
+  color: #53616c;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.upload-history-table td {
+  padding: 13px 10px;
+  border-bottom: 1px solid #e8eded;
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.upload-history-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.history-date {
+  white-space: nowrap;
+  font-weight: 600;
+  color: #263b4b;
+}
+
+.history-file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+}
+
+.history-file strong {
+  color: #33434d;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.history-file small {
+  color: #82909a;
+  font-size: 11px;
+}
+
+.history-percentage {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #dff2eb;
+  color: #18775d;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.history-pending {
+  color: #87939c;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .upload-history-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* ---- Uploaded-file history: shared From / To date filter ---- */
+.upload-history-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid #e1e7ed;
+  border-radius: 10px;
+  background: #f7f9fb;
+}
+.upload-history-filter-title {
+  color: #26374b;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.upload-history-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #637286;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.upload-history-date-field input {
+  width: 164px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #d5dee8;
+  border-radius: 9px;
+  background: #fff;
+  color: #24364e;
+  font: inherit;
+  font-size: 13px;
+}
+.upload-history-date-field input:focus {
+  outline: none;
+  border-color: #398578;
+  box-shadow: 0 0 0 3px rgba(57, 133, 120, .13);
+}
+.upload-history-clear {
+  min-width: 0;
+  padding: 8px 14px;
+  border: 1px solid #cfd9e5;
+  border-radius: 8px;
+  background: #fff;
+  color: #34465c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.upload-history-clear:hover:not(:disabled) {
+  background: #edf4f2;
+  border-color: #9bbdb3;
+}
+.upload-history-clear:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.upload-history-count {
+  color: #7a8798;
+  font-size: 12.5px;
+}
+.history-refresh {
+  min-width: 110px;
+}
+@media (max-width: 700px) {
+  .upload-history-filter {
+    align-items: stretch;
+  }
+  .upload-history-filter-title {
+    width: 100%;
+  }
+  .upload-history-date-field {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .upload-history-date-field input {
+    flex: 1;
+    max-width: 220px;
+  }
+  .upload-history-clear {
+    align-self: flex-start;
+  }
+}
+
+
+/* ---- Date-specific upload history actions and record preview ---- */
+.history-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  white-space: nowrap;
+}
+.history-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border: 1px solid #dce5e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #526b66;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.history-icon-button:hover:not(:disabled) {
+  background: #edf5f2;
+  border-color: #a9c8bf;
+  color: #1f6b5d;
+}
+.history-icon-button:focus-visible {
+  outline: 3px solid rgba(57, 133, 120, .2);
+  outline-offset: 2px;
+}
+.history-icon-button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.history-icon-button.history-delete-icon {
+  color: #c04a4a;
+  border-color: #f0dada;
+}
+.history-icon-button.history-delete-icon:hover:not(:disabled) {
+  background: #fff1f1;
+  border-color: #e5b4b4;
+  color: #a92f2f;
+}
+.upload-history-action-error {
+  margin-top: 14px;
+}
+.upload-preview-backdrop {
+  z-index: 80;
+}
+.upload-preview-modal {
+  width: min(1120px, 100%);
+  max-height: 90vh;
+  overflow: hidden;
+}
+.upload-preview-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.upload-preview-heading .helper {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.upload-preview-close {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.upload-preview-table-wrap {
+  max-height: 65vh;
+  overflow: auto;
+  border: 1px solid #e1e7ed;
+  border-radius: 9px;
+}
+.upload-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+.upload-preview-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px;
+  background: #f0f5fa;
+  color: #53616c;
+  font-size: 12px;
+}
+.upload-preview-table td {
+  max-width: 280px;
+  padding: 9px 10px;
+  border-top: 1px solid #e8eded;
+  color: #34465c;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.upload-preview-table tr:nth-child(even) td {
+  background: #fafbfd;
+}
+@media (max-width: 600px) {
+  .upload-preview-modal {
+    padding: 16px;
+  }
+  .upload-preview-heading {
+    align-items: flex-start;
+  }
+}

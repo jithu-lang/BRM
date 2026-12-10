@@ -10,7 +10,7 @@ from app.core.cache import invalidate_data
 from app.core.config import get_settings
 from app.common.dates import ROLE_DATE_FIELDS, row_date
 from app.modules.audit import service as audit
-from app.modules.sources.repository import ROLE_MODELS, business_dates
+from app.modules.sources.repository import ROLE_MODELS, business_dates, rows_for_report_date
 from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet
 from app.modules.uploads.parsing.roles import ROLE_LABELS
 
@@ -122,6 +122,55 @@ def backfill_upload_metadata(db) -> int:
     if changed:
         invalidate_data()
     return count
+
+
+
+def upload_rows_for_date(db, upload_id: str, report_date: date) -> dict:
+    """Return the imported rows for one upload and one business date."""
+    upload = db.query(UploadedFile).filter(UploadedFile.upload_id == upload_id).first()
+    if upload is None:
+        raise HTTPException(status_code=404, detail="Upload not found.")
+
+    role = upload.role
+    model = ROLE_MODELS.get(role)
+    if not model:
+        from app.modules.sources.repository import role_of_upload
+        role = role_of_upload(db, upload_id)
+        model = ROLE_MODELS.get(role)
+    if not model:
+        raise HTTPException(status_code=409, detail="This uploaded file has no readable records.")
+
+    linked_date = db.query(UploadDate.id).filter(
+        UploadDate.upload_id == upload_id,
+        UploadDate.report_date == report_date,
+    ).first()
+    if linked_date is None:
+        raise HTTPException(status_code=404, detail="This upload has no records for the selected date.")
+
+    rows = rows_for_report_date(db, role, upload_id, report_date)
+    if not rows:
+        raise HTTPException(status_code=404, detail="No records were found for the selected date.")
+
+    # Use the normalized imported fields for every file type. Internal database identifiers
+    # and the bank statement's nested raw_json copy are intentionally excluded.
+    columns = [
+        column.name for column in model.__table__.columns
+        if column.name not in ("id", "upload_id", "raw_json")
+    ]
+    records = [
+        {column: getattr(row, column, None) for column in columns}
+        for row in rows
+    ]
+    return {
+        "upload_id": upload_id,
+        "file_name": upload.original_filename,
+        "role": role,
+        "role_label": ROLE_LABELS.get(role, role),
+        "date": report_date.isoformat(),
+        "columns": columns,
+        "rows": records,
+        "row_count": len(records),
+    }
 
 
 def delete_upload(db, actor, upload_id: str, report_date: date | None = None) -> dict:

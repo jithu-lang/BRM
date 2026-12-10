@@ -6,7 +6,7 @@ Revises: 0004_carry_forward_import
 from alembic import op
 
 
-revision = "0005_food_collection_receipt_tables"
+revision = "0005_food_receipt_tables"
 down_revision = "0004_carry_forward_import"
 branch_labels = None
 depends_on = None

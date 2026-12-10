@@ -211,9 +211,9 @@ export function ReportProvider({ children }) {
     if (dateRef.current === reportDate) await loadDate(reportDate)
   }
 
-  async function deleteUpload(uploadId) {
+  async function deleteUpload(uploadId, selectedDate = reportDate) {
     if (!uploadId || uploading || busy || deletingUpload) return
-    const day = reportDate
+    const day = selectedDate || reportDate
     setDeletingUpload(uploadId)
     resetNotices()
     try {

@@ -1,8 +1,14 @@
 from datetime import date as Date
 from typing import Optional
 import logging
+from io import BytesIO
+from urllib.parse import quote
+
+import pandas as pd
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
 
 from app.core.cache import cached_json
 from app.core.config import get_settings
@@ -64,6 +70,44 @@ def upload_detail(upload_id: str, _: CurrentUser = Depends(any_user), __=Depends
         details.append({"sheet_name": sheet.sheet_name, "header_row": sheet.header_row, "row_count": row_count})
     return {"upload_id": upload.upload_id, "file_name": upload.original_filename, "file_size": upload.file_size,
             "role": upload.role, "sheets": details}
+
+
+@router.get("/uploads/{upload_id}/rows")
+def upload_rows(upload_id: str, date: str, _: CurrentUser = Depends(any_user),
+                __=Depends(rate_limit("read")), db=Depends(get_db)):
+    try:
+        day = Date.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
+    data = service.upload_rows_for_date(db, upload_id, day)
+    return jsonable_encoder(data)
+
+
+@router.get("/uploads/{upload_id}/download")
+def download_upload_rows(upload_id: str, date: str, _: CurrentUser = Depends(any_user),
+                         __=Depends(rate_limit("read")), db=Depends(get_db)):
+    try:
+        day = Date.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
+
+    data = service.upload_rows_for_date(db, upload_id, day)
+    frame = pd.DataFrame(data["rows"], columns=data["columns"])
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        frame.to_excel(writer, index=False, sheet_name="Records")
+    output.seek(0)
+
+    role_name = "".join(
+        character if character.isalnum() else "_" for character in data["role_label"]
+    ).strip("_")
+    filename = f"{day.isoformat()}_{role_name}.xlsx"
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
 
 
 @router.delete("/uploads/{upload_id}")
