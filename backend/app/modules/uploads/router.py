@@ -27,6 +27,7 @@ logger = logging.getLogger("brm.uploads")
 
 @router.post("/upload")
 async def upload_file(request: Request, response: Response, file: UploadFile = File(...), report_date: str = Form(...),
+                      role: str = Form(""),
                       user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")), db=Depends(get_db)):
     name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
     if not name.lower().endswith((".csv", ".xlsx", ".xls")):
@@ -39,12 +40,25 @@ async def upload_file(request: Request, response: Response, file: UploadFile = F
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from exc
     try:
-        documents = read_documents(content, name)
+        documents = read_documents(content, name, role or None)
     except Exception:
         logger.exception("Spreadsheet parsing failed (reference %s)", getattr(request.state, "request_id", "-"))
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
     response.headers["Cache-Control"] = "no-store"
     return service.store_upload(db, user, name, content, day, documents)
+
+
+@router.get("/upload-status")
+def upload_status(request: Request, start: str, end: str, location: str = "", _: CurrentUser = Depends(any_user),
+                  __=Depends(rate_limit("read")), db=Depends(get_db)):
+    try:
+        start_day, end_day = Date.fromisoformat(start), Date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Start and end must use YYYY-MM-DD format.") from None
+    if end_day < start_day or (end_day - start_day).days > 30:
+        raise HTTPException(status_code=400, detail="Choose a date range of no more than 31 days.")
+    key = f"upload-status:v1:{start_day.isoformat()}:{end_day.isoformat()}:{location}"
+    return cached_json(request, key, lambda: service.upload_status(db, start_day, end_day, location))
 
 
 @router.get("/restore/latest-uploads")

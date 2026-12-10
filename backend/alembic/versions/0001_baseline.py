@@ -25,6 +25,14 @@ LEGACY_TABLES = [
     "reconciliation_reports",
 ]
 
+# These tables were renamed in 0005. On a fresh database, create the current
+# model table names directly; on an older database, leave the legacy table for
+# 0005 to rename so its existing rows are preserved.
+CURRENT_TABLE_NAMES = {
+    "collection_rows": "food_collection_rows",
+    "cigarette_receipt_rows": "receipt_rows",
+}
+
 
 def _columns(bind, table: str) -> set[str]:
     return {c["name"] for c in sa.inspect(bind).get_columns(table)}
@@ -40,9 +48,13 @@ def _ensure_columns(bind, table: str, columns: dict[str, str]) -> None:
 def upgrade() -> None:
     bind = op.get_bind()
     existing = set(sa.inspect(bind).get_table_names())
-    for name in LEGACY_TABLES:
-        if name not in existing:
-            Base.metadata.tables[name].create(bind=bind, checkfirst=True)
+    for legacy_name in LEGACY_TABLES:
+        table_name = CURRENT_TABLE_NAMES.get(legacy_name, legacy_name)
+        if legacy_name not in existing and table_name not in existing:
+            table = Base.metadata.tables.get(table_name)
+            if table is None:
+                raise RuntimeError(f"Model metadata does not define required table {table_name!r}.")
+            table.create(bind=bind, checkfirst=True)
 
     # Columns that older releases added at start-up.
     _ensure_columns(bind, "reconciliation_reports", {

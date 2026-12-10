@@ -32,10 +32,13 @@ def _checked_upload(db, upload_id: str, expected_role: str) -> dict:
     if uploaded_file is None:
         raise HTTPException(status_code=404, detail="Upload not found.")
     actual_role = uploaded_file.role or role_of_upload(db, upload_id)
-    if actual_role != expected_role:
+    accepted_roles = {expected_role}
+    if expected_role == "bank_statement":
+        accepted_roles.update({"tmb_bank_statement", "hdfc_bank_statement"})
+    if actual_role not in accepted_roles:
         raise HTTPException(status_code=400, detail=f"Selected upload is not a {REQUIRED_ROLES[expected_role]} file.")
     return {"original_filename": uploaded_file.original_filename, "file_size": uploaded_file.file_size,
-            "report_date": uploaded_file.report_date}
+            "report_date": uploaded_file.report_date, "source_role": actual_role}
 
 
 def run_reconciliation(db, actor: Actor | None, upload_ids: dict, report_date: Optional[date], rerun: bool,
@@ -57,7 +60,8 @@ def run_reconciliation(db, actor: Actor | None, upload_ids: dict, report_date: O
             parsed[role] = {"file_name": "", "sheets": []}
             continue
         # A source workbook may span several business dates; only this date's rows are used.
-        rows = rows_for_report_date(db, role, upload_ids[role], report_date)
+        source_role = selected[role].get("source_role", role)
+        rows = rows_for_report_date(db, source_role, upload_ids[role], report_date)
         if role == "bank_statement":
             rows = [row for row in rows if not is_bank_total_row(
                 row.raw_json if isinstance(getattr(row, "raw_json", None), dict) else {
@@ -182,9 +186,18 @@ def state(db, day: date) -> dict:
             bank["row_count"] = len(bank["rows"])
             bank["matched"] = sum(1 for row in bank["rows"] if row.get("match_status") == "Matched")
             payload["bank_statement_details"] = bank
+    uploads = latest_uploads_for_date(db, day)
+    statement_counts = {"tmb": 0, "hdfc": 0}
+    for bank in statement_counts:
+        role = f"{bank}_bank_statement"
+        upload = uploads.get(role)
+        if upload:
+            statement_counts[bank] = len(rows_for_report_date(db, role, upload["upload_id"], day))
+    statement_counts["total"] = statement_counts["tmb"] + statement_counts["hdfc"]
     return {
         "date": day.isoformat(),
-        "uploads": latest_uploads_for_date(db, day),
+        "uploads": uploads,
+        "bank_statement_counts": statement_counts,
         "report": payload,
         "reconciled_at": report.reconciled_at.isoformat() if report and report.reconciled_at else None,
         "report_upload_ids": report.upload_ids if report else None,

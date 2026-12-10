@@ -31,6 +31,7 @@ export function ReportProvider({ children }) {
   const [dates, setDates] = useState([]) // dates that have stored uploads / reports
   const [restoring, setRestoring] = useState(true)
   const [reconciledAt, setReconciledAt] = useState('')
+  const [bankStatementCounts, setBankStatementCounts] = useState(null)
   const loadSeq = useRef(0)
   const autoRunKey = useRef('')
   const dateRef = useRef(initial.date)
@@ -39,6 +40,8 @@ export function ReportProvider({ children }) {
   const [uploadedFiles, setUploadedFiles] = useState({})
   const [uploading, setUploading] = useState(false)
   const [deletingUpload, setDeletingUpload] = useState('')
+  const [deleteConfirmation, setDeleteConfirmation] = useState(null)
+  const deleteConfirmationResolver = useRef(null)
   const [reconciling, setReconciling] = useState(false)
   const [rerunning, setRerunning] = useState(false)
   const [message, setMessage] = useState('')
@@ -61,6 +64,20 @@ export function ReportProvider({ children }) {
     FILE_ROLES.some(r => (result.uploaded_files[r.key]?.upload_id || '') !== (uploadedFiles[r.key]?.upload_id || ''))
 
   function resetNotices() { setMessage(''); setError('') }
+
+  function requestDeleteConfirmation(title, message) {
+    return new Promise(resolve => {
+      deleteConfirmationResolver.current = resolve
+      setDeleteConfirmation({ title, message })
+    })
+  }
+
+  function resolveDeleteConfirmation(confirmed) {
+    setDeleteConfirmation(null)
+    const resolve = deleteConfirmationResolver.current
+    deleteConfirmationResolver.current = null
+    resolve?.(confirmed)
+  }
 
   const refreshDates = useCallback(async () => {
     try {
@@ -86,9 +103,10 @@ export function ReportProvider({ children }) {
       setUploadedFiles(restored)
       setResult(data.report || null)
       setReconciledAt(data.reconciled_at || '')
+      setBankStatementCounts(data.bank_statement_counts || { tmb: 0, hdfc: 0, total: 0 })
     } catch (err) {
       if (seq !== loadSeq.current) return
-      setUploadedFiles({}); setResult(null); setReconciledAt('')
+      setUploadedFiles({}); setResult(null); setReconciledAt(''); setBankStatementCounts(null)
       setError(err?.message || 'Could not load the saved data for this date.')
     } finally {
       if (seq === loadSeq.current) setRestoring(false)
@@ -216,6 +234,10 @@ export function ReportProvider({ children }) {
   async function deleteUpload(uploadId, selectedDate = reportDate) {
     if (!uploadId || uploading || busy || deletingUpload) return
     const day = selectedDate || reportDate
+    if (!await requestDeleteConfirmation(
+      'Delete uploaded records?',
+      `Are you sure you want to delete this file's records for ${formatDay(day, false)}?`,
+    )) return
     setDeletingUpload(uploadId)
     resetNotices()
     try {
@@ -322,7 +344,10 @@ export function ReportProvider({ children }) {
     if (!target || busy || uploading || deletingEntry) return
     const receipt = target.target === 'cigarette'
     const label = receipt ? 'receipt register entry' : 'food collection entry'
-    if (!window.confirm(`Delete this ${label}? This removes the source row and rebuilds the report.`)) return
+    if (!await requestDeleteConfirmation(
+      'Delete this entry?',
+      `Are you sure you want to delete this ${label}? This removes the source row and rebuilds the report.`,
+    )) return
     setDeletingEntry(true); resetNotices()
     try {
       const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/delete`, {
@@ -537,7 +562,7 @@ export function ReportProvider({ children }) {
   const counts = {
     collection: result ? rows.length : null,
     receipt: result ? cigEntries.length : null,
-    bank: result ? bankRows.length : null,
+    bank: bankStatementCounts?.total ?? (result ? bankRows.length : null),
     partial: result ? partialRows.length : null,
     excess: result ? excessRows.length : null,
   }
@@ -650,7 +675,25 @@ export function ReportProvider({ children }) {
     missingRoles,
     ownFileMissing,
   }
-  return <ReportCtx.Provider value={value}>{children}</ReportCtx.Provider>
+  return (
+    <ReportCtx.Provider value={value}>
+      {children}
+      {deleteConfirmation && (
+        <div className="modal-backdrop delete-confirm-backdrop" onMouseDown={event => {
+          if (event.target === event.currentTarget) resolveDeleteConfirmation(false)
+        }}>
+          <section className="modal delete-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message">
+            <h3 id="delete-confirm-title">{deleteConfirmation.title}</h3>
+            <p id="delete-confirm-message">{deleteConfirmation.message}</p>
+            <div className="modal-actions">
+              <button type="button" className="secondary" onClick={() => resolveDeleteConfirmation(false)}>No</button>
+              <button type="button" className="danger" onClick={() => resolveDeleteConfirmation(true)}>Yes, delete</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </ReportCtx.Provider>
+  )
 }
 
 export function useReport() {

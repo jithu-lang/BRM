@@ -8,12 +8,18 @@ from sqlalchemy import Date, cast, func, or_
 
 from app.common.dates import ROLE_DATE_FIELDS
 from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow
-
+from app.modules.sources.bank_account_models import (
+    HdfcBankStatementRow, HdfcReceiptRow, TmbBankStatementRow, TmbReceiptRow,
+)
 ROLE_MODELS = {
     "bank_statement": BankStatementRow,
     "collection_sheet": CollectionRow,
     "challan_statement": ChallanRow,
     "cig_receipt_sheet": CigaretteReceiptRow,
+    "tmb_receipt": TmbReceiptRow,
+    "hdfc_receipt": HdfcReceiptRow,
+    "tmb_bank_statement": TmbBankStatementRow,
+    "hdfc_bank_statement": HdfcBankStatementRow,
 }
 
 

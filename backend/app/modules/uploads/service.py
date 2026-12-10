@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -84,8 +84,12 @@ def latest_uploads_for_date(db, day: date) -> dict:
         UploadDate.report_date == day).order_by(UploadedFile.uploaded_at.desc(), UploadedFile.upload_id.desc()).all()
     result = {}
     for link, upload in rows:
-        result.setdefault(link.role, {"upload_id": upload.upload_id, "file_name": upload.original_filename,
-                                     "file_size": upload.file_size, "role_label": ROLE_LABELS.get(link.role, link.role)})
+        info = {"upload_id": upload.upload_id, "file_name": upload.original_filename,
+                "file_size": upload.file_size, "role_label": ROLE_LABELS.get(link.role, link.role)}
+        result.setdefault(link.role, info)
+        if link.role in ("tmb_bank_statement", "hdfc_bank_statement"):
+            result.setdefault("bank_statement", {**info, "role_label": ROLE_LABELS["bank_statement"],
+                                                 "source_role": link.role})
     return result
 
 
@@ -93,6 +97,59 @@ def upload_counts_by_date(db) -> dict:
     from sqlalchemy import func
     rows = db.query(UploadDate.report_date, func.count(UploadDate.id)).group_by(UploadDate.report_date).all()
     return {day: count for day, count in rows}
+
+
+def upload_status(db, start: date, end: date, location: str = "") -> dict:
+    """Return daily upload state for core files and TMB/HDFC account documents."""
+    from app.modules.sources.bank_account_models import HdfcReceiptRow, TmbReceiptRow
+
+    core_roles = ("bank_statement", "collection_sheet", "challan_statement", "cig_receipt_sheet")
+    roles = [{"key": role, "label": ROLE_LABELS[role]} for role in core_roles]
+    roles.extend([{"key": "tmb", "label": "TMB"}, {"key": "hdfc", "label": "HDFC"}])
+    locations = sorted({value.strip() for model in (TmbReceiptRow, HdfcReceiptRow)
+                        for (value,) in db.query(model.ou_name).filter(model.ou_name.isnot(None)).distinct().all()
+                        if value and value.strip()}, key=str.casefold)
+    rows = (db.query(UploadDate, UploadedFile)
+            .join(UploadedFile, UploadedFile.upload_id == UploadDate.upload_id)
+            .filter(UploadDate.report_date >= start, UploadDate.report_date <= end)
+            .order_by(UploadedFile.uploaded_at.desc(), UploadedFile.upload_id.desc()).all())
+    uploaded = {}
+    for link, file in rows:
+        day = link.report_date.isoformat()
+        documents = uploaded.setdefault(day, {})
+        if link.role in core_roles:
+            documents.setdefault(link.role, {"uploaded": True, "file_name": file.original_filename})
+        elif link.role in ("tmb_receipt", "hdfc_receipt"):
+            key = "tmb" if link.role == "tmb_receipt" else "hdfc"
+            model = TmbReceiptRow if key == "tmb" else HdfcReceiptRow
+            day_start = datetime.combine(link.report_date, datetime.min.time())
+            query = db.query(model.id).filter(model.upload_id == file.upload_id,
+                                               model.voucher_date >= day_start,
+                                               model.voucher_date < day_start + timedelta(days=1))
+            if location:
+                query = query.filter(model.ou_name == location)
+            else:
+                query = query.filter(model.ou_name.isnot(None))
+            has_receipt = query.first() is not None
+            entry = documents.setdefault(key, {"uploaded": False, "receipt_uploaded": False,
+                                                "statement_uploaded": False, "file_name": file.original_filename})
+            entry["receipt_uploaded"] = entry["receipt_uploaded"] or has_receipt
+            entry["uploaded"] = entry["uploaded"] or has_receipt
+        elif link.role in ("tmb_bank_statement", "hdfc_bank_statement"):
+            key = "tmb" if link.role == "tmb_bank_statement" else "hdfc"
+            entry = documents.setdefault(key, {"uploaded": False, "receipt_uploaded": False,
+                                                "statement_uploaded": False, "file_name": file.original_filename})
+            entry["statement_uploaded"] = True
+            entry["uploaded"] = True
+
+    days = []
+    current = start
+    while current <= end:
+        documents = uploaded.get(current.isoformat(), {})
+        days.append({"date": current.isoformat(), "documents": documents,
+                     "uploaded_count": sum(bool(documents.get(role, {}).get("uploaded")) for role in core_roles)})
+        current += timedelta(days=1)
+    return {"roles": roles, "locations": locations, "days": days}
 
 
 def backfill_upload_metadata(db) -> int:

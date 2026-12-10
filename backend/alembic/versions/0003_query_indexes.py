@@ -7,6 +7,7 @@ Revision ID: 0003_query_indexes
 Revises: 0002_auth_audit_links
 Create Date: 2026-12-05
 """
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0003_query_indexes"
@@ -40,13 +41,22 @@ INDEXES = [
 
 def upgrade() -> None:
     bind = op.get_bind()
+    existing = set(sa.inspect(bind).get_table_names())
+    # 0005 renamed these tables. 0003 runs before 0005 on legacy databases,
+    # but fresh databases already have the current names from the baseline.
+    table_names = {
+        "collection_rows": "food_collection_rows" if "food_collection_rows" in existing else "collection_rows",
+        "cigarette_receipt_rows": "receipt_rows" if "receipt_rows" in existing else "cigarette_receipt_rows",
+    }
     concurrent = "CONCURRENTLY " if bind.dialect.name == "postgresql" else ""
     if concurrent:
         with op.get_context().autocommit_block():
             for name, table, columns in INDEXES:
+                table = table_names.get(table, table)
                 op.execute(f"CREATE INDEX {concurrent}IF NOT EXISTS {name} ON {table} ({columns})")
     else:
         for name, table, columns in INDEXES:
+            table = table_names.get(table, table)
             op.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})")
 
 

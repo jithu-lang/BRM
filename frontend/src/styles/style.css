@@ -301,7 +301,28 @@ th.narrow { width: 44px; min-width: 44px; }
 .modal input { border: 1px solid #cfd9e4; border-radius: 9px; padding: 9px 11px; font: inherit; font-size: 14px; color: #1f3147; }
 .modal input:focus-visible { outline: 0; border-color: #2f8f78; box-shadow: 0 0 0 3px rgba(67, 138, 121, .25); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #eaf4ff; color: #1d4a7a; }
+.delete-confirm-modal {
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.delete-confirm-modal p {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.delete-confirm-modal .danger {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.undo-bar {
+  padding: 8px 12px;
+  gap: 8px;
+  font-size: 13px;
+}
 
 /* ---- fixes: global button rule (min-width 160px) was stretching the icon / toggle buttons ---- */
 .bill-table td .icon-btn, .icon-btn { min-width: 0; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }

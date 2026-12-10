@@ -7,14 +7,17 @@ import re
 
 import pandas as pd
 
-from app.modules.uploads.parsing.roles import ROLE_HEADERS, detect_role, is_bank_total_row, normalize_header
+from app.modules.uploads.parsing.roles import (
+    ROLE_HEADERS, detect_role, identify_bank, is_bank_total_row, is_statement_of_account, matches_role, normalize_header,
+)
 from app.modules.uploads.parsing.values import json_value
 from app.modules.sources.repository import ROLE_MODELS
 from app.common.dates import ROLE_DATE_FIELDS
 
 DATE_FIELDS = {"statement_date", "value_date", "collection_date", "doc_date", "cheque_date",
-               "transfer_date", "collection_creation_date", "vr_date", "ref_date", "ins_date"}
-NUM_FIELDS = {"debit", "credit", "balance", "doc_amount", "collected_amount", "cheque_amount", "ins_amount", "discount_amount", "transfer_amount", "total_collection_in_collection_no"}
+              "transfer_date", "collection_creation_date", "vr_date", "ref_date", "ins_date","voucher_date", "instrument_date"}
+NUM_FIELDS = {"debit", "credit", "balance", "doc_amount", "collected_amount", "cheque_amount", "ins_amount",
+              "discount_amount", "transfer_amount", "total_collection_in_collection_no", "opening", "closing"}
 MONTH_NUMBERS = {
     "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
     "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
@@ -172,12 +175,13 @@ def _mapped_columns(role, headers):
     return mapping
 
 
-def _bank_statement_document(frame, sheet_name):
+def _bank_statement_document(frame, sheet_name, role="bank_statement"):
     """Extract bank transactions across repeated header blocks, keeping each row's date."""
     header_indices = []
     for idx, row in frame.iterrows():
         cells = [json_value(value) for value in row.tolist()]
-        if detect_role([value for value in cells if value is not None]) == "bank_statement":
+        headers = [value for value in cells if value is not None]
+        if matches_role(headers, role):
             header_indices.append(idx)
     if not header_indices:
         return None
@@ -188,7 +192,7 @@ def _bank_statement_document(frame, sheet_name):
         end = header_indices[block_number + 1] if block_number + 1 < len(header_indices) else len(frame)
         headers = [str(json_value(value)).strip() if json_value(value) is not None else ""
                     for value in frame.iloc[header_index].tolist()]
-        mapping = _mapped_columns("bank_statement", headers)
+        mapping = _mapped_columns(role, headers)
         for header in headers:
             if header and header not in columns:
                 columns.append(header)
@@ -219,7 +223,7 @@ def _bank_statement_document(frame, sheet_name):
             record.update(sheet_name=str(sheet_name), row_number=row_number, raw_json=raw_json)
             records.append(record)
     return {
-        "role": "bank_statement", "sheet_name": str(sheet_name),
+        "role": role, "sheet_name": str(sheet_name),
         "header_row": int(header_indices[0]) + 1, "columns": columns, "records": records,
     }
 
@@ -229,7 +233,10 @@ def _role_sheet_document(frame, sheet_name, role):
     header_indices = []
     for idx, row in frame.iterrows():
         cells = [json_value(value) for value in row.tolist()]
-        if detect_role([value for value in cells if value is not None]) == role:
+        headers = [value for value in cells if value is not None]
+        account_role = role in {"tmb_receipt", "hdfc_receipt", "tmb_bank_statement", "hdfc_bank_statement"}
+        matched = matches_role(headers, role) if account_role else detect_role(headers) == role
+        if matched:
             header_indices.append(idx)
     if not header_indices:
         return None
@@ -247,10 +254,21 @@ def _role_sheet_document(frame, sheet_name, role):
         for row_number, values in enumerate(
             frame.iloc[header_index + 1:end].itertuples(index=False, name=None), start=header_index + 2
         ):
+            row_values = values
+            # Some collection exports keep the normal header row but shift later
+            # records one column right without adding a matching header. In the
+            # affected rows, Collection Date is blank, the next cell is a date,
+            # and that same report date appears in the final unnamed column.
+            # Shift only those rows back into alignment before mapping fields.
+            if (role == "collection_sheet" and len(values) >= 2 and headers and not headers[-1]
+                    and _coerce("collection_date", values[0]) is None
+                    and _coerce("collection_date", values[1]) is not None
+                    and _coerce("collection_creation_date", values[-1]) is not None):
+                row_values = values[1:]
             record = {
-                field: _coerce(field, values[index])
+                field: _coerce(field, row_values[index])
                 for index, field in mapping.items()
-                if index < len(values) and field in {column.name for column in ROLE_MODELS[role].__table__.columns}
+                if index < len(row_values) and field in {column.name for column in ROLE_MODELS[role].__table__.columns}
             }
             if role == "collection_sheet" and any(
                 normalize_header(record.get(field)).startswith(("total", "grand total"))
@@ -258,6 +276,12 @@ def _role_sheet_document(frame, sheet_name, role):
             ):
                 continue
             if any(value is not None for value in record.values()):
+                if "raw_json" in {column.name for column in ROLE_MODELS[role].__table__.columns}:
+                    record["raw_json"] = {
+                        header: json_value(row_values[index])
+                        for index, header in enumerate(headers)
+                        if header and index < len(row_values) and json_value(row_values[index]) is not None
+                    }
                 record.update(sheet_name=str(sheet_name), row_number=row_number)
                 records.append(record)
     return {
@@ -293,7 +317,7 @@ def _merge_role_documents(documents):
         group["sheet_name"] = ", ".join(sheet["sheet_name"] for sheet in group["sheets"])
     return list(grouped.values())
 
-def read_documents(content: bytes, filename: str):
+def read_documents(content: bytes, filename: str, role_override: str | None = None):
     """Read recognized sheets as (role, sheet name, header row, columns, records)."""
     suffix = filename.lower().rsplit(".", 1)[-1]
     if suffix == "csv":
@@ -304,20 +328,35 @@ def read_documents(content: bytes, filename: str):
         frames = list(pd.read_excel(BytesIO(content), sheet_name=None, header=None, dtype=object, engine="xlrd").items())
     else:
         raise ValueError("Only CSV, XLSX and XLS files are supported.")
+    if role_override and role_override not in ROLE_MODELS:
+        raise ValueError("Unknown document type.")
     docs = []
     for sheet_name, frame in frames:
         role = None
         header_index = None
         for idx, row in frame.iterrows():
             cells = [json_value(v) for v in row.tolist()]
-            candidate = detect_role([v for v in cells if v is not None])
+            headers = [v for v in cells if v is not None]
+            prior_context = [filename]
+            if idx:
+                prior_context.extend(value for previous in frame.iloc[:idx].values.tolist()
+                                     for value in previous if value is not None)
+            bank = identify_bank(prior_context)
+            if role_override:
+                candidate = role_override if matches_role(headers, role_override) else None
+            elif is_statement_of_account(headers):
+                candidate = f"{bank}_receipt" if bank else None
+            else:
+                candidate = detect_role(headers)
+                if candidate == "bank_statement":
+                    candidate = f"{bank}_bank_statement" if bank else None
             if candidate:
                 role, header_index = candidate, idx
                 break
         if not role:
             continue
-        if role == "bank_statement":
-            document = _bank_statement_document(frame, sheet_name)
+        if role == "bank_statement" or role.endswith("_bank_statement"):
+            document = _bank_statement_document(frame, sheet_name, role)
             if document:
                 docs.append(_correct_contextual_date_rows(document, filename))
             continue

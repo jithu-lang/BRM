@@ -48,7 +48,7 @@ def saved_state(request: Request, date: Optional[str] = None, _: CurrentUser = D
                 __=Depends(rate_limit("read")), db=Depends(get_db)):
     day = parse_report_date(date)
     # Bump this key when the response shape/filtering changes so old Redis entries don't mask fixes.
-    return cached_json(request, f"state:v2:{day}", lambda: service.state(db, day))
+    return cached_json(request, f"state:v3:{day}", lambda: service.state(db, day))
 
 
 @router.get("/dates")

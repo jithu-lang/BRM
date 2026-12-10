@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app.modules.carry_forward.evidence import bank_signature, evidence_keys
 from app.modules.carry_forward.models import CarryForwardMatch
-from app.modules.sources.models import BankStatementRow
+from app.modules.sources.repository import ROLE_MODELS
 
 
 def apply_carry_forward_matches(db, collection_details: dict, bank_details: dict,
@@ -59,7 +59,13 @@ def apply_carry_forward_matches(db, collection_details: dict, bank_details: dict
     out_rows = bank_details.get("rows") or []
     if out_rows and bank_rows:
         upload_ids = {r.upload_id for r in bank_rows}
-        full = db.query(BankStatementRow).filter(BankStatementRow.upload_id.in_(upload_ids)).all()
+        # Bank statements may now be stored in bank-specific tables. Resolve each
+        # upload's model so carry-forward evidence works for TMB and HDFC as well
+        # as legacy generic bank statement uploads.
+        full = []
+        for source_role in ("bank_statement", "tmb_bank_statement", "hdfc_bank_statement"):
+            model = ROLE_MODELS[source_role]
+            full.extend(db.query(model).filter(model.upload_id.in_(upload_ids)).all())
         _, key_of = evidence_keys(full, bank_signature)
         keys = {key_of.get(r.get("bank_row_id")) for r in out_rows} - {None}
         if keys:
