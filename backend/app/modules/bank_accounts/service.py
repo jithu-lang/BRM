@@ -9,8 +9,10 @@ from decimal import Decimal
 from app.modules.bank_accounts import matching
 from app.modules.sources.repository import rows_for_report_date
 from app.modules.uploads.models import UploadedSheet
+from app.modules.uploads.models import UploadedFile
 from app.modules.uploads.parsing.roles import ROLE_LABELS
 from app.modules.uploads.service import latest_uploads_for_date
+from app.modules.uploads import location as upload_locations
 
 BANKS = ("tmb", "hdfc")
 KINDS = {"receipt": "receipt", "statement": "bank_statement"}  # kind in the URL -> role suffix
@@ -34,7 +36,7 @@ def _as_date(value) -> date | None:
     return value if isinstance(value, date) else None
 
 
-def _bank_rows_around(db, bank: str, day: date) -> list[matching.BankEntry]:
+def _bank_rows_around(db, bank: str, day: date, location: str | None = None) -> list[matching.BankEntry]:
     """The bank's statement rows for every day in the matching window around `day`."""
     role = role_for(bank, "statement")
     seen: dict[int, matching.BankEntry] = {}
@@ -44,6 +46,10 @@ def _bank_rows_around(db, bank: str, day: date) -> list[matching.BankEntry]:
         upload = latest_uploads_for_date(db, current).get(role)
         if not upload:
             continue
+        if location:
+            uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload["upload_id"]).first()
+            if not uploaded_file or upload_locations.statement_location(uploaded_file) != location:
+                continue
         for row in rows_for_report_date(db, role, upload["upload_id"], current):
             if row.id in seen:
                 continue
@@ -56,7 +62,7 @@ def _bank_rows_around(db, bank: str, day: date) -> list[matching.BankEntry]:
     return list(seen.values())
 
 
-def _match_status(db, bank: str, day: date, rows: list) -> tuple[dict[int, dict], dict]:
+def _match_status(db, bank: str, day: date, rows: list, location: str | None = None) -> tuple[dict[int, dict], dict]:
     soa = [
         matching.SoaEntry(
             id=row.id, voucher_number=row.voucher_number, voucher_date=_as_date(row.voucher_date) or day,
@@ -65,7 +71,7 @@ def _match_status(db, bank: str, day: date, rows: list) -> tuple[dict[int, dict]
         )
         for row in rows
     ]
-    bank_rows = _bank_rows_around(db, bank, day) if soa else []
+    bank_rows = _bank_rows_around(db, bank, day, location) if soa else []
     results = matching.match_entries(soa, bank_rows) if bank_rows else {
         entry.id: {"status": matching.NOT_MATCHED, "rule": matching.rule_for(entry.voucher_number)[1]["label"],
                    "reference": matching.reference_of(entry) or None, "compared_with": None,
@@ -79,12 +85,21 @@ def _match_status(db, bank: str, day: date, rows: list) -> tuple[dict[int, dict]
     return results, summary
 
 
-def entries(db, day: date, bank: str, kind: str) -> dict:
+def entries(db, day: date, bank: str, kind: str, location: str | None = None) -> dict:
     """Rows of the newest upload of this document whose rows belong to `day` (same rule as the
     other modules), in sheet order."""
     role = role_for(bank, kind)
     upload = latest_uploads_for_date(db, day).get(role)
     rows = rows_for_report_date(db, role, upload["upload_id"], day) if upload else []
+    if location:
+        if kind == "statement":
+            uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload["upload_id"]).first() if upload else None
+            if not uploaded_file or upload_locations.statement_location(uploaded_file) != location:
+                rows = []
+        else:
+            rows = [row for row in rows
+                    if upload_locations.location_from_text(row.ou_name) == location
+                    or upload_locations.location_of(row.ou_name) == location]
 
     columns: list[str] = []
     for row in rows:  # header order as uploaded, across every header block read
@@ -95,7 +110,7 @@ def entries(db, day: date, bank: str, kind: str) -> dict:
         sheet = db.query(UploadedSheet).filter(UploadedSheet.upload_id == upload["upload_id"]).first()
         columns = list(sheet.columns_json or []) if sheet else []
 
-    matches, match_summary = _match_status(db, bank, day, rows) if kind == "receipt" else ({}, None)
+    matches, match_summary = _match_status(db, bank, day, rows, location) if kind == "receipt" else ({}, None)
 
     return {
         "date": day.isoformat(),

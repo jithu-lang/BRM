@@ -110,10 +110,19 @@ function Ring({ fills, count, missed }) {
 
 const dayLabel = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })
 
-export default function UploadTracker({ onDateSelect }) {  const { reportDate, changeDate, dates, reconciledAt, uploading } = useReport()
+export default function UploadTracker({ onDateSelect }) {
+  const {
+    reportDate,
+    changeDate,
+    dates,
+    reconciledAt,
+    uploading,
+    selectedLocation: location,
+    setSelectedLocation: setLocation
+  } = useReport()
+
   const [pickedMonth, setPickedMonth] = useState(null) // 'YYYY-MM'; null = follow the selected report date
   const [focusTick, setFocusTick] = useState(0)
-  const [location, setLocation] = useState('') // '' = All locations
   const [locations, setLocations] = useState([])
   const [track, setTrack] = useState({ roles: [], days: [], loading: true, failed: false })
 
