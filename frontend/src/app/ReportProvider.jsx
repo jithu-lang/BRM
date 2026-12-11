@@ -32,6 +32,8 @@ export function ReportProvider({ children }) {
   const [restoring, setRestoring] = useState(true)
   const [reconciledAt, setReconciledAt] = useState('')
   const [bankStatementCounts, setBankStatementCounts] = useState(null)
+  const [selectedLocation, setSelectedLocation] = useState('')
+  const [locationDocuments, setLocationDocuments] = useState(null)
   const loadSeq = useRef(0)
   const autoRunKey = useRef('')
   const dateRef = useRef(initial.date)
@@ -98,7 +100,7 @@ export function ReportProvider({ children }) {
       if (seq !== loadSeq.current) return // a newer date was picked meanwhile
       const restored = {}
       Object.entries(data.uploads || {}).forEach(([role, up]) => {
-        restored[role] = { upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label }
+        restored[role] = { upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label, source_role: up.source_role }
       })
       setUploadedFiles(restored)
       setResult(data.report || null)
@@ -112,6 +114,25 @@ export function ReportProvider({ children }) {
       if (seq === loadSeq.current) setRestoring(false)
     }
   }, [])
+
+  // Use the upload tracker's day/location state to scope every date-based module.
+  useEffect(() => {
+    if (!selectedLocation) {
+      setLocationDocuments(null)
+      return undefined
+    }
+    let active = true
+    setLocationDocuments(null)
+    const query = new URLSearchParams({ start: reportDate, end: reportDate, location: selectedLocation })
+    apiFetch(`${API_BASE}/api/bank-reconciliation/upload-status?${query}`, { cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error(`Upload status request failed (${response.status}).`)
+        const data = await response.json()
+        if (active) setLocationDocuments(data.days?.[0]?.documents || {})
+      })
+      .catch(() => { if (active) setLocationDocuments({}) })
+    return () => { active = false }
+  }, [reportDate, selectedLocation, dates, reconciledAt, uploading])
 
   // Carry forward entries of every saved report date (independent of the selected date).
   const loadAllCarry = useCallback(async (silent = false) => {
@@ -221,7 +242,7 @@ export function ReportProvider({ children }) {
         if (!response.ok) continue
         const data = await response.json()
         const byRole = Object.fromEntries(Object.entries(data.uploads || {}).map(([role, up]) => [role, {
-          upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label,
+          upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label, source_role: up.source_role,
         }]))
         if (dateRef.current === day) setUploadedFiles(byRole)
         if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
@@ -415,10 +436,64 @@ export function ReportProvider({ children }) {
   const undoEdit = () => stepEdit('undo')
   const redoEditAction = () => stepEdit('redo')
 
-  const details = result?.collection_details
-  const rows = Array.isArray(details?.rows) ? details.rows : []
-  const bankDetails = result?.bank_statement_details
-  const bankRows = Array.isArray(bankDetails?.rows) ? bankDetails.rows : []
+  const storedDetails = result?.collection_details
+  const storedRows = Array.isArray(storedDetails?.rows) ? storedDetails.rows : []
+  const locationReady = !selectedLocation || locationDocuments !== null
+  const locationCode = ({ Coimbatore: '1UE', Irugur: '3LF', Mettupalayam: '1P6', Sulur: '38I', Tirupur: '1UF' })[selectedLocation]
+  const rowIsInLocation = row => {
+    if (!selectedLocation) return true
+    const codes = String(row?.customer_code || '').split(/[,;|]/).map(code => code.trim().toUpperCase())
+    return Boolean(locationCode && codes.some(code => code.startsWith(locationCode)))
+  }
+  const locationHasDocument = role => !selectedLocation || Boolean(locationReady && locationDocuments?.[role]?.uploaded)
+  const storedBankDetails = result?.bank_statement_details
+  const storedBankRows = Array.isArray(storedBankDetails?.rows) ? storedBankDetails.rows : []
+  const bankSourceRole = uploadedFiles?.bank_statement?.source_role
+  const selectedBankKey = bankSourceRole?.startsWith('tmb_') ? 'tmb' : bankSourceRole?.startsWith('hdfc_') ? 'hdfc' : ''
+  const bankAvailableAtLocation = !selectedLocation || Boolean(locationReady && (
+    selectedBankKey
+      ? locationDocuments?.[selectedBankKey]?.statement_uploaded
+      : locationDocuments?.bank_statement?.uploaded
+        || locationDocuments?.tmb?.statement_uploaded
+        || locationDocuments?.hdfc?.statement_uploaded
+  ))
+  const rows = selectedLocation
+    ? (locationHasDocument('collection_sheet') ? storedRows.filter(rowIsInLocation) : [])
+    : storedRows
+  const bankRows = bankAvailableAtLocation ? storedBankRows : []
+  const partialRows = selectedLocation
+    ? (locationHasDocument('collection_sheet') ? (storedDetails?.partially_paid || []).filter(rowIsInLocation) : [])
+    : (Array.isArray(storedDetails?.partially_paid) ? storedDetails.partially_paid : [])
+  const excessRows = selectedLocation
+    ? (locationHasDocument('collection_sheet') ? (storedDetails?.excess || []).filter(rowIsInLocation) : [])
+    : (Array.isArray(storedDetails?.excess) ? storedDetails.excess : [])
+  const rawCigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
+  const cigEntries = selectedLocation
+    ? (locationHasDocument('cig_receipt_sheet') ? rawCigEntries.filter(rowIsInLocation) : [])
+    : rawCigEntries
+  const locationTotals = rows.reduce((totals, row, index) => {
+    const docNumber = String(row.document_number ?? '').trim().toLowerCase()
+    const customer = String(row.customer_code ?? row.customer_name ?? '').trim().toLowerCase()
+    const key = docNumber ? `${customer}::${docNumber}` : `row:${row.id ?? index}`
+    if (!totals.bills.has(key)) totals.bills.set(key, safeNumber(row.document_amount))
+    totals.collected += safeNumber(row.collected_amount)
+    return totals
+  }, { bills: new Map(), collected: 0 })
+  const details = storedDetails && selectedLocation ? {
+    ...storedDetails,
+    rows,
+    row_count: rows.length,
+    partially_paid: partialRows,
+    excess: excessRows,
+    bank_particulars_matched: rows.filter(row => row.bank_particulars?.matched).length,
+    totals: {
+      document_amount: [...locationTotals.bills.values()].reduce((total, amount) => total + amount, 0),
+      collected_amount: locationTotals.collected,
+    },
+  } : storedDetails
+  const bankDetails = storedBankDetails && selectedLocation
+    ? { ...storedBankDetails, rows: bankRows, row_count: bankRows.length, matched: bankRows.filter(row => row.match_status === 'Matched').length }
+    : storedBankDetails
   const carryRows = useMemo(() => rows.filter(isUnmatched), [rows])
   const lastEdit = result?.last_edit || null
   const redoEdit = result?.redo_edit || null
@@ -445,9 +520,6 @@ export function ReportProvider({ children }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const carryTableColumns = [...CARRY_COLUMNS, ...(can.edit ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]
-  const partialRows = Array.isArray(details?.partially_paid) ? details.partially_paid : []
-  const excessRows = Array.isArray(details?.excess) ? details.excess : []
-  const cigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
 
   const rowById = useMemo(() => new Map(rows.map(r => [r.id, r])), [rows])
   const collectionShown = rows
@@ -553,8 +625,8 @@ export function ReportProvider({ children }) {
       bills.set(key, bill)
     })
     const stats = [...bills.values()]
-    return { reconciledBillCount: stats.length || reconBills.length || safeNumber(recon?.bill_count) }
-  }, [rows, reconBills, recon])
+    return { reconciledBillCount: selectedLocation ? stats.length : (stats.length || reconBills.length || safeNumber(recon?.bill_count)) }
+  }, [rows, reconBills, recon, selectedLocation])
   const shownDocumentTotal = documentTotal
   // The ring and bar show how many of the documents in the table are reconciled (matched), not amounts.
   const reconciledPct = dash.documents > 0 ? dash.matched / dash.documents * 100 : 0
@@ -562,7 +634,7 @@ export function ReportProvider({ children }) {
   const counts = {
     collection: result ? rows.length : null,
     receipt: result ? cigEntries.length : null,
-    bank: bankStatementCounts?.total ?? (result ? bankRows.length : null),
+    bank: selectedLocation ? bankRows.length : (bankStatementCounts?.total ?? (result ? bankRows.length : null)),
     partial: result ? partialRows.length : null,
     excess: result ? excessRows.length : null,
   }
@@ -578,6 +650,8 @@ export function ReportProvider({ children }) {
     initial,
     reportDate,
     setReportDate,
+    selectedLocation,
+    setSelectedLocation,
     dates,
     setDates,
     restoring,

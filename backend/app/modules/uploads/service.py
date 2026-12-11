@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
-
+from app.modules.uploads import location as upload_locations
 from app.core.cache import invalidate_data
 from app.core.config import get_settings
 from app.common.dates import ROLE_DATE_FIELDS, row_date
@@ -98,17 +98,14 @@ def upload_counts_by_date(db) -> dict:
     rows = db.query(UploadDate.report_date, func.count(UploadDate.id)).group_by(UploadDate.report_date).all()
     return {day: count for day, count in rows}
 
-
 def upload_status(db, start: date, end: date, location: str = "") -> dict:
     """Return daily upload state for core files and TMB/HDFC account documents."""
     from app.modules.sources.bank_account_models import HdfcReceiptRow, TmbReceiptRow
 
+    location = location if location in upload_locations.LOCATION_CODES else ""  # ignore unknown names
     core_roles = ("bank_statement", "collection_sheet", "challan_statement", "cig_receipt_sheet")
     roles = [{"key": role, "label": ROLE_LABELS[role]} for role in core_roles]
     roles.extend([{"key": "tmb", "label": "TMB"}, {"key": "hdfc", "label": "HDFC"}])
-    locations = sorted({value.strip() for model in (TmbReceiptRow, HdfcReceiptRow)
-                        for (value,) in db.query(model.ou_name).filter(model.ou_name.isnot(None)).distinct().all()
-                        if value and value.strip()}, key=str.casefold)
     rows = (db.query(UploadDate, UploadedFile)
             .join(UploadedFile, UploadedFile.upload_id == UploadDate.upload_id)
             .filter(UploadDate.report_date >= start, UploadDate.report_date <= end)
@@ -118,19 +115,24 @@ def upload_status(db, start: date, end: date, location: str = "") -> dict:
         day = link.report_date.isoformat()
         documents = uploaded.setdefault(day, {})
         if link.role in core_roles:
+            if link.role == "bank_statement" and location and upload_locations.statement_location(file) != location:
+                continue
             documents.setdefault(link.role, {"uploaded": True, "file_name": file.original_filename})
         elif link.role in ("tmb_receipt", "hdfc_receipt"):
             key = "tmb" if link.role == "tmb_receipt" else "hdfc"
             model = TmbReceiptRow if key == "tmb" else HdfcReceiptRow
             day_start = datetime.combine(link.report_date, datetime.min.time())
-            query = db.query(model.id).filter(model.upload_id == file.upload_id,
-                                               model.voucher_date >= day_start,
-                                               model.voucher_date < day_start + timedelta(days=1))
+            query = db.query(model).filter(model.upload_id == file.upload_id,
+                                           model.voucher_date >= day_start,
+                                           model.voucher_date < day_start + timedelta(days=1))
             if location:
-                query = query.filter(model.ou_name == location)
+                has_receipt = any(
+                    upload_locations.location_from_text(row.ou_name) == location
+                    or upload_locations.location_of(row.ou_name) == location
+                    for row in query.all()
+                )
             else:
-                query = query.filter(model.ou_name.isnot(None))
-            has_receipt = query.first() is not None
+                has_receipt = query.first() is not None
             entry = documents.setdefault(key, {"uploaded": False, "receipt_uploaded": False,
                                                 "statement_uploaded": False, "file_name": file.original_filename})
             entry["receipt_uploaded"] = entry["receipt_uploaded"] or has_receipt
@@ -149,7 +151,10 @@ def upload_status(db, start: date, end: date, location: str = "") -> dict:
         days.append({"date": current.isoformat(), "documents": documents,
                      "uploaded_count": sum(bool(documents.get(role, {}).get("uploaded")) for role in core_roles)})
         current += timedelta(days=1)
-    return {"roles": roles, "locations": locations, "days": days}
+    result = {"roles": roles, "days": days}
+    # Adds the fixed location list. With a location chosen, the receipt file and the collection file
+    # count for a day only if they have rows whose customer code starts with that location's prefix.
+    return upload_locations.add_locations(db, result, start, end, location or None)
 
 
 def backfill_upload_metadata(db) -> int:

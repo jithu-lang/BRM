@@ -22,10 +22,13 @@ def bank_entries(
     bank: Literal["tmb", "hdfc"],
     kind: Literal["receipt", "statement"],
     date: Optional[str] = None,
+    location: Optional[str] = None,
     _: CurrentUser = Depends(any_user),
     __=Depends(rate_limit("read")),
     db=Depends(get_db),
 ):
     """kind=receipt: Statement of Account (receipts); kind=statement: bank statement."""
     day = parse_report_date(date)
-    return cached_json(request, f"bank-entries:{bank}:{kind}:{day}", lambda: service.entries(db, day, bank, kind))
+    location = (location or "").strip()
+    key = f"bank-entries:{bank}:{kind}:{day}:{location or 'all'}"
+    return cached_json(request, key, lambda: service.entries(db, day, bank, kind, location or None))

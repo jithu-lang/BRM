@@ -7,7 +7,7 @@ import { useReport } from '../../app/ReportProvider'
 // for the selected report date. Reloads when the date changes or that document is re-uploaded.
 export function useBankEntries(bank, kind) {
   const reportDate = useContext(DateCtx)
-  const { uploadedFiles } = useReport()
+  const { uploadedFiles, selectedLocation } = useReport()
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
   const uploadId = uploadedFiles?.[role]?.upload_id || ''
   const [state, setState] = useState({ data: null, loading: false, error: '' })
@@ -17,6 +17,7 @@ export function useBankEntries(bank, kind) {
     let alive = true
     setState(prev => ({ ...prev, loading: true, error: '' }))
     const query = new URLSearchParams({ bank, kind, date: reportDate })
+    if (selectedLocation) query.set('location', selectedLocation)
     apiFetch(`${API_BASE}/api/bank-reconciliation/bank-entries?${query}`, { cache: 'no-store' })
       .then(async response => {
         const { rawText, data } = await parseResponse(response)
@@ -25,7 +26,7 @@ export function useBankEntries(bank, kind) {
       })
       .catch(err => { if (alive) setState({ data: null, loading: false, error: err?.message || 'Could not load the entries.' }) })
     return () => { alive = false }
-  }, [bank, kind, reportDate, uploadId])
+  }, [bank, kind, reportDate, uploadId, selectedLocation])
 
   return state
 }

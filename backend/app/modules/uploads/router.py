@@ -9,7 +9,6 @@ import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
-
 from app.core.cache import cached_json
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -20,6 +19,8 @@ from app.modules.uploads import service
 from app.modules.sources.repository import ROLE_MODELS
 from app.modules.uploads.models import UploadedFile, UploadedSheet
 from app.modules.uploads.parsing.readers import read_documents
+from typing import Optional
+
 
 router = APIRouter(prefix="/api/bank-reconciliation", tags=["Uploads"])
 logger = logging.getLogger("brm.uploads")
@@ -27,8 +28,7 @@ logger = logging.getLogger("brm.uploads")
 
 @router.post("/upload")
 async def upload_file(request: Request, response: Response, file: UploadFile = File(...), report_date: str = Form(...),
-                      role: str = Form(""),
-                      user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")), db=Depends(get_db)):
+                     role: str = Form(""), user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")), db=Depends(get_db)):
     name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
     if not name.lower().endswith((".csv", ".xlsx", ".xls")):
         raise HTTPException(status_code=400, detail="Only CSV, XLSX and XLS files are supported.")
@@ -40,25 +40,12 @@ async def upload_file(request: Request, response: Response, file: UploadFile = F
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from exc
     try:
-        documents = read_documents(content, name, role or None)
+         documents = read_documents(content, name, role or None)
     except Exception:
         logger.exception("Spreadsheet parsing failed (reference %s)", getattr(request.state, "request_id", "-"))
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
     response.headers["Cache-Control"] = "no-store"
     return service.store_upload(db, user, name, content, day, documents)
-
-
-@router.get("/upload-status")
-def upload_status(request: Request, start: str, end: str, location: str = "", _: CurrentUser = Depends(any_user),
-                  __=Depends(rate_limit("read")), db=Depends(get_db)):
-    try:
-        start_day, end_day = Date.fromisoformat(start), Date.fromisoformat(end)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Start and end must use YYYY-MM-DD format.") from None
-    if end_day < start_day or (end_day - start_day).days > 30:
-        raise HTTPException(status_code=400, detail="Choose a date range of no more than 31 days.")
-    key = f"upload-status:v1:{start_day.isoformat()}:{end_day.isoformat()}:{location}"
-    return cached_json(request, key, lambda: service.upload_status(db, start_day, end_day, location))
 
 
 @router.get("/restore/latest-uploads")
@@ -134,3 +121,17 @@ def remove_upload(upload_id: str, date: Optional[str] = None, user: CurrentUser 
         except ValueError:
             raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
     return service.delete_upload(db, user, upload_id, day)
+from typing import Optional
+
+@router.get("/upload-status")
+def upload_status(request: Request, start: str, end: str, location: Optional[str] = None,
+                  _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")), db=Depends(get_db)):
+    try:
+        start_day, end_day = Date.fromisoformat(start), Date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Start and end must use YYYY-MM-DD format.") from None
+    if end_day < start_day or (end_day - start_day).days > 30:
+        raise HTTPException(status_code=400, detail="Choose a date range of no more than 31 days.")
+    location = (location or "").strip()
+    key = f"upload-status:v2:{start_day.isoformat()}:{end_day.isoformat()}:{location or 'all'}"
+    return cached_json(request, key, lambda: service.upload_status(db, start_day, end_day, location))
