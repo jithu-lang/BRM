@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import DropZone from '../../components/DropZone'
 import { ACCOUNT_FILE_ROLES, FILE_ROLES } from '../../app/constants'
 import { useReport } from '../../app/ReportProvider'
@@ -104,7 +104,14 @@ function previewColumnLabel(column) {
     .replace(/\b\w/g, character => character.toUpperCase())
 }
 
-function HistoryPreviewDialog({ preview, loading, error, onClose }) {
+function HistoryPreviewDialog({
+  preview,
+  loading,
+  error,
+  onClose,
+  onDownload,
+  downloading,
+}) {
   useEffect(() => {
     const onKeyDown = event => {
       if (event.key === 'Escape') onClose()
@@ -130,9 +137,35 @@ function HistoryPreviewDialog({ preview, loading, error, onClose }) {
               <p className="helper">{preview.row_count} records for this date</p>
             )}
           </div>
-          <button type="button" className="secondary upload-preview-close" onClick={onClose}>
-            Close
-          </button>
+          <div className="upload-preview-heading-actions">
+            <button
+              type="button"
+              className="history-icon-button"
+              title={downloading ? 'Preparing download…' : 'Download Excel'}
+              aria-label="Download previewed file"
+              onClick={() =>
+                onDownload(
+                  {
+                    upload_id: preview.upload_id,
+                    file_name: preview.file_name,
+                  },
+                  preview.date,
+                  { label: preview.role_label }
+                )
+              }
+              disabled={loading || Boolean(error) || downloading}
+            >
+              <HistoryActionIcon name="download" />
+            </button>
+
+            <button
+              type="button"
+              className="secondary upload-preview-close"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -173,6 +206,7 @@ function HistoryTable({
   roles,
   history,
   loading,
+  selectedDate,
   onView,
   onDownload,
   onDelete,
@@ -183,6 +217,37 @@ function HistoryTable({
   uploading,
   busy,
 }) {
+    const scrollContainerRef = useRef(null)
+
+    
+    useEffect(() => {
+      if (loading) return
+
+      const frameId = window.requestAnimationFrame(() => {
+        const container = scrollContainerRef.current
+        if (!container) return
+
+        const selectedRow = container.querySelector('tr.history-date-selected')
+        if (!selectedRow) return
+
+        const containerRect = container.getBoundingClientRect()
+        const rowRect = selectedRow.getBoundingClientRect()
+
+        const targetTop =
+          container.scrollTop +
+          rowRect.top -
+          containerRect.top -
+          (container.clientHeight - rowRect.height) / 2
+
+        container.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior: 'smooth',
+        })
+      })
+
+      return () => window.cancelAnimationFrame(frameId)
+    }, [selectedDate, history, loading])
+
   return (
     <section className="upload-history-panel">
       <h3>{title}</h3>
@@ -192,7 +257,9 @@ function HistoryTable({
       ) : history.length === 0 ? (
         <p className="helper">No uploaded files found.</p>
       ) : (
-        <div className="upload-history-scroll">
+        <div className="upload-history-scroll"
+             ref={scrollContainerRef}
+        >
           <table className="upload-history-table">
             <thead>
               <tr>
@@ -219,14 +286,29 @@ function HistoryTable({
                   const actionKey = `${file.upload_id}-${item.date}`
 
                   return (
-                    <tr key={`${item.date}-${role.key}`}>
+                    <tr
+                      key={`${item.date}-${role.key}`}
+                      className={
+                        String(item.date).slice(0, 10) === String(selectedDate || '').slice(0, 10)
+                          ? 'history-date-selected'
+                          : ''
+                      }
+                    >
                       <td className="history-date">
                         {formatDay(item.date, false)}
                       </td>
 
                       <td>
                         <div className="history-file">
-                          <strong>{displayName}</strong>
+                          <button
+                            type="button"
+                            className="history-file-name"
+                            onClick={() => onView(file, item.date, role)}
+                            disabled={!file.upload_id || Boolean(viewingKey) || Boolean(deletingUpload)}
+                            title="Click to view uploaded records"
+                          >
+                            {displayName}
+                          </button>
                           <small>
                             Original upload: {originalName}
                           </small>
@@ -247,16 +329,7 @@ function HistoryTable({
 
                       <td>
                         <div className="history-actions">
-                          <button
-                            type="button"
-                            className="history-icon-button"
-                            title={viewingKey === actionKey ? 'Loading preview…' : 'View records'}
-                            aria-label={`View ${displayName}`}
-                            onClick={() => onView(file, item.date, role)}
-                            disabled={!file.upload_id || Boolean(viewingKey) || Boolean(deletingUpload)}
-                          >
-                            <HistoryActionIcon name="view" />
-                          </button>
+                          
                           <button
                             type="button"
                             className="history-icon-button"
@@ -296,8 +369,11 @@ function HistoryTable({
 
 export default function UploadPage() {
   const { can } = useAuth()
+  const historySectionRef = useRef(null)
   const {
     dates,
+    reportDate,
+    changeDate,
     uploadLog,
     uploadedFiles,
     uploading,
@@ -313,6 +389,16 @@ export default function UploadPage() {
     runReconcile,
     refreshDates,
   } = useReport()
+  function handleTrackerDateChange(date) {
+  changeDate(date)
+
+  setTimeout(() => {
+    historySectionRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    })
+  }, 150)
+}
 
   const [history, setHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -464,7 +550,7 @@ export default function UploadPage() {
 
   return (
     <>
-      <UploadTracker />
+      <UploadTracker onDateSelect={handleTrackerDateChange} />
       <section className="panel">
         <div className="section-heading">
           <div>
@@ -533,7 +619,10 @@ export default function UploadPage() {
         )}
       </section>
 
-      <section className="panel uploaded-history-section">
+      <section
+        ref={historySectionRef}
+        className="panel uploaded-history-section"
+      >
         <div className="section-heading">
           <div>
             <h2>Uploaded files by date</h2>
@@ -590,6 +679,7 @@ export default function UploadPage() {
             roles={collectionRoles}
             history={invalidDateRange ? [] : filteredHistory}
             loading={historyLoading}
+            selectedDate={reportDate}
             onView={handleViewHistoryFile}
             onDownload={handleDownloadHistoryFile}
             onDelete={(file, date) => deleteUpload(file.upload_id, date)}
@@ -606,6 +696,7 @@ export default function UploadPage() {
             roles={bankRoles}
             history={invalidDateRange ? [] : filteredHistory}
             loading={historyLoading}
+            selectedDate={reportDate}
             onView={handleViewHistoryFile}
             onDownload={handleDownloadHistoryFile}
             onDelete={(file, date) => deleteUpload(file.upload_id, date)}
@@ -626,6 +717,8 @@ export default function UploadPage() {
           preview={preview}
           loading={previewLoading}
           error={previewError}
+          onDownload={handleDownloadHistoryFile}
+          downloading={downloadingKey === `${preview.upload_id}-${preview.date}`}
           onClose={() => {
             setPreview(null)
             setPreviewError('')

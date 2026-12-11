@@ -110,8 +110,17 @@ function Ring({ fills, count, missed }) {
 
 const dayLabel = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })
 
-export default function UploadTracker() {
-  const { reportDate, changeDate, dates, reconciledAt, uploading, selectedLocation: location, setSelectedLocation: setLocation } = useReport()
+export default function UploadTracker({ onDateSelect }) {
+  const {
+    reportDate,
+    changeDate,
+    dates,
+    reconciledAt,
+    uploading,
+    selectedLocation: location,
+    setSelectedLocation: setLocation
+  } = useReport()
+
   const [pickedMonth, setPickedMonth] = useState(null) // 'YYYY-MM'; null = follow the selected report date
   const [focusTick, setFocusTick] = useState(0)
   const [locations, setLocations] = useState([])
@@ -204,7 +213,13 @@ export default function UploadTracker() {
               <button key={day.date} type="button"
                 className={`track-cell${sunday ? ' sun' : ''}${day.date === reportDate ? ' selected' : ''}${day.date === nowIso ? ' today' : ''}`}
                 aria-label={label} title={label} aria-pressed={day.date === reportDate}
-                onClick={() => changeDate(day.date)}>
+                onClick={() => {
+                  if (onDateSelect) {
+                    onDateSelect(day.date)
+                  } else {
+                    changeDate(day.date)
+                  }
+                }}>
                 {day.date === nowIso && <span className="today-badge">TODAY</span>}
                 <span className="track-num">{Number(day.date.slice(8))}</span>
                 <span className="track-wd">{new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</span>
