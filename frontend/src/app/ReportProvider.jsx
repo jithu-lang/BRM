@@ -60,6 +60,11 @@ export function ReportProvider({ children }) {
 
   const uploadedCount = FILE_ROLES.filter(r => uploadedFiles[r.key]?.upload_id).length
   const allFilesUploaded = uploadedCount === FILE_ROLES.length
+
+// Current Date rerun requires Bank Statement, Collection and Receipt only.
+  const rerunFilesUploaded = ['bank_statement', 'collection_sheet', 'cig_receipt_sheet']
+    .every(key => Boolean(uploadedFiles[key]?.upload_id))
+
   const busy = reconciling || rerunning || rerunningAll
   // The saved report was built from other files than the ones now stored for this date.
   const reportStale = Boolean(result?.uploaded_files) && uploadedCount > 0 &&
@@ -763,6 +768,7 @@ export function ReportProvider({ children }) {
     setRerunningAll,
     uploadedCount,
     allFilesUploaded,
+    rerunFilesUploaded,
     busy,
     reportStale,
     resetNotices,

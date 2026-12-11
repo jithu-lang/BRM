@@ -358,6 +358,60 @@ th.narrow { width: 70px; min-width: 70px; }
 .carry-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 button.rerun.secondary-rerun { background: #fff; color: #173d31; border: 1px solid #2f8f78; }
 button.rerun.secondary-rerun:not(:disabled):hover { background: #e3f2eb; }
+/* Prominent rerun actions displayed in the Food Collection Details header */
+.carry-rerun-header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0 16px;
+  flex-wrap: wrap;
+}
+
+.carry-rerun-header .rerun {
+  min-height: 44px;
+  padding: 11px 22px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.carry-rerun-header .rerun-current {
+  background: #087b61;
+  color: #fff;
+  border: 1px solid #087b61;
+  box-shadow: 0 3px 8px rgba(8, 123, 97, .18);
+}
+
+.carry-rerun-header .rerun-current:hover:not(:disabled) {
+  background: #06664f;
+  transform: translateY(-1px);
+}
+
+.carry-rerun-header .secondary-rerun {
+  background: #fff;
+  color: #087b61;
+  border: 1.5px solid #16866d;
+}
+
+.carry-rerun-header .secondary-rerun:hover:not(:disabled) {
+  background: #eaf6f1;
+}
+
+.carry-rerun-header .rerun:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.rerun-icon {
+  font-size: 17px;
+  line-height: 1;
+}
 .carry-help { margin: 4px 0 10px; }
 @media (max-width: 700px) { .carry-bar { flex-direction: column; align-items: stretch; } .carry-actions button { flex: 1; } }
 @media print { .carry-bar, .carry-help { display: none; } }
@@ -431,22 +485,34 @@ button.rerun.secondary-rerun:not(:disabled):hover { background: #e3f2eb; }
 
 .upload-history-scroll {
   width: 100%;
+  height: 420px;
+  max-height: 420px;
+  overflow-y: auto;
   overflow-x: auto;
+  position: relative;
+  border: 1px solid #e1e8e7;
+  border-radius: 9px;
+  scrollbar-gutter: stable;
 }
 
 .upload-history-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   text-align: left;
 }
 
 .upload-history-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   padding: 12px 10px;
   background: #f0f5fa;
   color: #53616c;
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
+  border-bottom: 1px solid #dce5e3;
 }
 
 .upload-history-table td {
@@ -720,3 +786,96 @@ td.center .account-amount { text-align: center; }
 .match-cell .match-rule { color: #6c7d92; font-size: 11px; }
 .match-cell .match-bank, .match-cell .match-reason { color: #6c7d92; font-size: 11px; }
 .account-amount.credit-line { color: #a33d35; font-weight: 600; }
+/* Makes uploaded file names clickable to open the file preview, with hover and disabled states. */
+.history-file-name {
+  display: inline-block;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #244f45;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-file-name:hover {
+  color: #16805f;
+  text-decoration: underline;
+}
+
+.history-file-name:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+/* Highlight uploaded-file rows matching the selected tracker date */
+.upload-history-table tbody tr.history-date-selected td {
+  background: #e6f4ee;
+  border-top: 1px solid #b9d9cd;
+  border-bottom: 1px solid #b9d9cd;
+}
+
+.upload-history-table tbody tr.history-date-selected td:first-child {
+  box-shadow: inset 3px 0 0 #2f8f78;
+}
+
+.upload-history-table tbody tr.history-date-selected:hover td {
+  background: #d9eee5;
+}
+/* Aligns the preview header's download icon and Close button horizontally with consistent spacing. */
+.upload-preview-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+/* Green gradient Rerun buttons beside Carry Forward */
+.carry-scope-bar .rerun-danger {
+  min-width: 0;
+  background: radial-gradient(
+  ellipse at 100% 0%,
+  rgba(57, 133, 120, .32),
+  transparent 38%
+), linear-gradient(
+  120deg,
+  #142b25 0%,
+  #1b3a31 58%,
+  #24483d 100%
+);
+
+box-shadow: 0 14px 32px rgba(20, 43, 37, .16);
+  color: #fff;
+  border: 1px solid #24483d;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.carry-scope-bar .rerun-danger:hover:not(:disabled) {
+  background: radial-gradient(
+  ellipse at 100% 0%,
+  rgba(57, 133, 120, .32),
+  transparent 38%
+), linear-gradient(
+  120deg,
+  #142b25 0%,
+  #1b3a31 58%,
+  #24483d 100%
+);
+
+box-shadow: 0 14px 32px rgba(20, 43, 37, .16);
+  border-color: #203f35;
+}
+
+.carry-scope-bar .rerun-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.carry-scope-bar .mode-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

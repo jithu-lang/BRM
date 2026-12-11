@@ -27,6 +27,7 @@ export default function CollectionPage() {
     busy,
     uploading,
     allFilesUploaded,
+    rerunFilesUploaded,
     rerunning,
     rerunningAll,
     allTotal,
@@ -101,13 +102,37 @@ export default function CollectionPage() {
           subtitle={`Worksheet: ${display(details?.sheet_name)} · Header row: ${display(details?.header_row)} · Instrument number matched: ${matchedBank.toLocaleString('en-IN')} · Carry forward: ${carryRows.length.toLocaleString('en-IN')}`}
           chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} records · ${formatAmount(collectedTotal)} collected`}
         />
+        
         {details?.missing_columns?.length > 0 && (
           <div className="notice error">Columns not found in the food collection file: {details.missing_columns.join(', ')}</div>
         )}
         <div className="carry-bar carry-scope-bar">
           <div className="mode-buttons" role="group" aria-label="Food collection rows to show">
             <button type="button" className={`mode-btn scope-btn ${!showCarry ? 'active' : ''}`} aria-pressed={!showCarry} onClick={() => setShowCarry(false)}>All entries</button>
+
             <button type="button" className={`mode-btn scope-btn ${showCarry ? 'active' : ''}`} aria-pressed={showCarry} onClick={() => setShowCarry(true)}>Carry forward · {carryRows.length.toLocaleString('en-IN')}</button>
+
+            {showCarry && can.edit && (
+              <button
+                type="button"
+                className="rerun rerun-danger"
+                disabled={busy || uploading || !rerunFilesUploaded || deletingEntry}
+                onClick={() => runReconcile('rerun-carry-forward', true)}
+              >
+                {rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}
+              </button>
+            )}
+
+            {showCarry && can.admin && (
+              <button
+                type="button"
+                className="rerun rerun-danger"
+                disabled={busy || uploading || !allTotal || deletingEntry}
+                onClick={rerunAll}
+              >
+                {rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}
+              </button>
+            )}
           </div>
           <span className="switch-hint">{showCarry ? 'Showing unmatched food collection entries' : 'Showing all food collection entries'}</span>
         </div>
@@ -131,7 +156,7 @@ export default function CollectionPage() {
           emptyText={showCarry ? 'No unmatched food collection entries.' : 'No food collection rows match the current filters.'} minWidth={1100}
           actions={showCarry && <div className="carry-actions">
             {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !allFilesUploaded || deletingEntry} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}</button>}
-            {can.edit && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
+            {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
           </div>}
         />
         <div className="footer-totals">
