@@ -515,7 +515,7 @@ export default function UploadPage() {
           </p>
         )}
 
-        {can.edit && uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
+        {can.reconcile && uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
           <button
             type="button"
             className="primary"
@@ -596,7 +596,7 @@ export default function UploadPage() {
             viewingKey={viewingKey}
             downloadingKey={downloadingKey}
             deletingUpload={deletingUpload}
-            canDelete={can.admin}
+            canDelete={can.edit}
             uploading={uploading}
             busy={busy}
           />
@@ -612,7 +612,7 @@ export default function UploadPage() {
             viewingKey={viewingKey}
             downloadingKey={downloadingKey}
             deletingUpload={deletingUpload}
-            canDelete={can.admin}
+            canDelete={can.edit}
             uploading={uploading}
             busy={busy}
           />

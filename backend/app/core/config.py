@@ -75,6 +75,9 @@ class Settings:
     cookie_secure: bool = field(default_factory=lambda: _bool("COOKIE_SECURE", False))
     bootstrap_admin_username: str = field(default_factory=lambda: _str("BOOTSTRAP_ADMIN_USERNAME"))
     bootstrap_admin_password: str = field(default_factory=lambda: _str("BOOTSTRAP_ADMIN_PASSWORD"))
+    bootstrap_manager_username: str = field(default_factory=lambda: _str("BOOTSTRAP_MANAGER_USERNAME"))
+    bootstrap_salesperson_username: str = field(default_factory=lambda: _str("BOOTSTRAP_SALESPERSON_USERNAME"))
+    bootstrap_role_password: str = field(default_factory=lambda: _str("BOOTSTRAP_ROLE_PASSWORD"))
 
     # Cache / rate limiting (Redis is shared by all workers; without it each worker keeps its own)
     redis_url: str = field(default_factory=lambda: _str("REDIS_URL"))

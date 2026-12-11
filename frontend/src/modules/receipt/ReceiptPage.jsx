@@ -41,7 +41,7 @@ function RegisterReceipts({ source, onSource }) {
     () => showCarry ? cigEntries.filter(entry => !entry.bank_matched && !entry.pending) : cigEntries,
     [showCarry, cigEntries])
   const tableRows = useMemo(() => buildCigRows(visibleEntries, rowById), [visibleEntries, rowById])
-  const columns = showCarry && can.edit ? [...CIG_COLUMNS, editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : CIG_COLUMNS
+  const columns = can.edit ? [...CIG_COLUMNS, editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : CIG_COLUMNS
   const totalAmount = visibleEntries.reduce((sum, entry) => sum + safeNumber(entry.amount), 0)
   const matched = visibleEntries.filter(entry => entry.bank_matched).length
   const mismatched = visibleEntries.filter(entry => !entry.bank_matched && !entry.pending).length
@@ -65,7 +65,7 @@ function RegisterReceipts({ source, onSource }) {
     </div>
     {showCarry && lastEdit?.target === 'cigarette' && (
       <div className="notice undo-bar">
-        <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} · {formatPlain(lastEdit.before?.amount)} → {display(lastEdit.after?.cheque_no)} · {formatPlain(lastEdit.after?.amount)}</span>
+        <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} → {display(lastEdit.after?.cheque_no)}</span>
         <button type="button" className="secondary" onClick={undoEdit} disabled={editSaving} title="Ctrl+Z">↶ Undo <kbd>Ctrl+Z</kbd></button>
       </div>
     )}
@@ -91,7 +91,7 @@ function RegisterReceipts({ source, onSource }) {
       emptyText={showCarry ? 'No unmatched receipt entries.' : 'No receipt entries for this date.'} minWidth={1100}
       actions={showCarry && <div className="carry-actions">
         {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !allFilesUploaded || deletingEntry} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}</button>}
-        {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
+        {can.edit && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
       </div>} />
     </>}
   </section>

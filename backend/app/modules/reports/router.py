@@ -10,7 +10,7 @@ from app.common.dates import parse_report_date
 from app.core.cache import cached_json
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit
-from app.modules.auth.dependencies import any_user, can_edit
+from app.modules.auth.dependencies import admin_only, any_user, can_edit
 from app.modules.auth.service import CurrentUser
 from app.modules.reports import service
 
@@ -31,7 +31,7 @@ def _run(payload: ReconcileRequest, response: Response, user: CurrentUser, db, r
 
 
 @router.post("/reconcile-four-files")
-def reconcile_four_files(payload: ReconcileRequest, response: Response, user: CurrentUser = Depends(can_edit),
+def reconcile_four_files(payload: ReconcileRequest, response: Response, user: CurrentUser = Depends(admin_only),
                          _=Depends(rate_limit("reconcile")), db=Depends(get_db)):
     return _run(payload, response, user, db, rerun=False)
 

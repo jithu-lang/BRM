@@ -6,6 +6,8 @@ import { billCell, billText, outletCell, outletText, salesmanCell, salesmanText 
 import { display, formatAmount, formatPlain, has, safeNumber } from '../../lib/format'
 import { refsCell, refsText } from '../../components/refs'
 import { useReport } from '../../app/ReportProvider'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
+import { useAuth } from '../../auth/AuthProvider'
 
 const EXCESS_COLUMNS = [
   { key: 'kind', label: 'Type', text: r => r.kind, render: r => <span className="badge warn">{display(r.kind)}</span> },
@@ -19,8 +21,12 @@ const EXCESS_COLUMNS = [
 ]
 
 export default function ExcessPage() {
+  const { can } = useAuth()
   const {
     excessRows,
+    deleteEntry,
+    deletingEntry,
+    setEditing,
   } = useReport()
   return (
     <>
@@ -35,7 +41,7 @@ export default function ExcessPage() {
           ['Total excess', formatAmount(excessRows.reduce((s, r) => s + safeNumber(r.excess_amount), 0))],
         ]} />
         <DataTable
-          columns={EXCESS_COLUMNS} rows={excessRows} csvName="excess_amount.csv"
+          columns={[...EXCESS_COLUMNS, ...(can.admin ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={excessRows} csvName="excess_amount.csv"
           placeholder="Search outlet, salesman, bill…" emptyText="No excess amounts found." minWidth={1180}
         />
       </section>

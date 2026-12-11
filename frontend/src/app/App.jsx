@@ -28,7 +28,7 @@ export default function App() {
   )
 }
 
-const ROLE_LABELS = { viewer: 'Viewer', accountant: 'Accountant', admin: 'Administrator' }
+const ROLE_LABELS = { salesperson: 'Salesperson', manager: 'Manager', admin: 'Administrator' }
 const SUBTITLES = {
   upload: 'Upload any of the source documents. Each one is shown under its own category.',
   receipt: 'Receipt register entries with their food collection and bank matching details.',

@@ -63,8 +63,8 @@ export default function DataTable({ columns, rows, csvName, csvColumns, emptyTex
           <thead>
             <tr>
               {columns.map(c => (
-                <th key={c.key} className={[c.center && 'center', c.noFilter && 'narrow'].filter(Boolean).join(' ') || undefined} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
-                  <div className="th-label">{c.label}{!c.noFilter && <span className="sort">{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>
+                <th key={c.key} aria-label={c.ariaLabel} className={[c.center && 'center', c.noFilter && 'narrow', c.hideHeader && 'icon-only-header'].filter(Boolean).join(' ') || undefined} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
+                  {!c.hideHeader && <div className="th-label">{c.label}{!c.noFilter && <span className="sort">{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>}
                   {!c.noFilter && <input
                     aria-label={`Filter ${c.label}`}
                     placeholder="Filter…"

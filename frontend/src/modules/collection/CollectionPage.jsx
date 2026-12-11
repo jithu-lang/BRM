@@ -2,9 +2,10 @@ import React, { useState } from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
 import { COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS, CSV_COLUMNS_WITH_SALESMAN } from '../../components/collectionColumns'
-import { display, formatAmount, formatPlain } from '../../lib/format'
+import { display, formatAmount } from '../../lib/format'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 
 export default function CollectionPage() {
   const [showCarry, setShowCarry] = useState(false)
@@ -38,6 +39,7 @@ export default function CollectionPage() {
     redoEditAction,
     deletingEntry,
     deleteEntry,
+    setEditing,
   } = useReport()
   return (
     <>
@@ -111,7 +113,7 @@ export default function CollectionPage() {
         </div>
         {showCarry && lastEdit?.target === 'collection' && (
           <div className="notice undo-bar">
-            <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} · {formatPlain(lastEdit.before?.amount)} → {display(lastEdit.after?.cheque_no)} · {formatPlain(lastEdit.after?.amount)}</span>
+            <span>Corrected <strong>{display(lastEdit.label)}</strong>: {display(lastEdit.before?.cheque_no)} → {display(lastEdit.after?.cheque_no)}</span>
             <button type="button" className="secondary" onClick={undoEdit} disabled={editSaving} title="Ctrl+Z">↶ Undo <kbd>Ctrl+Z</kbd></button>
           </div>
         )}
@@ -123,13 +125,13 @@ export default function CollectionPage() {
         )}
         <DataTable
           key={showCarry ? 'collection-carry' : 'collection-all'}
-          columns={showCarry ? carryTableColumns : COLLECTION_COLUMNS_WITH_SALESMAN} rows={showCarry ? carryRows : rows}
+          columns={showCarry ? carryTableColumns : [...COLLECTION_COLUMNS_WITH_SALESMAN, ...(can.edit ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={showCarry ? carryRows : rows}
           csvName={showCarry ? 'food_collection_carry_forward.csv' : 'food_collection_details.csv'} csvColumns={showCarry ? CSV_COLUMNS : CSV_COLUMNS_WITH_SALESMAN}
           placeholder="Search outlet, salesman, bill, collection…"
           emptyText={showCarry ? 'No unmatched food collection entries.' : 'No food collection rows match the current filters.'} minWidth={1100}
           actions={showCarry && <div className="carry-actions">
             {can.edit && <button type="button" className="rerun" disabled={busy || uploading || !allFilesUploaded || deletingEntry} onClick={() => runReconcile('rerun-carry-forward', true)}>{rerunning ? 'Rerunning…' : '↻ Rerun Current Date'}</button>}
-            {can.admin && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
+            {can.edit && <button type="button" className="rerun secondary-rerun" disabled={busy || uploading || !allTotal || deletingEntry} onClick={rerunAll}>{rerunningAll ? 'Rerunning all…' : '↻ Rerun All Dates'}</button>}
           </div>}
         />
         <div className="footer-totals">

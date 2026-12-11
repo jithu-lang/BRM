@@ -3,11 +3,11 @@ import { apiJson } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
 
 const ROLES = [
-  { key: 'viewer', label: 'Viewer', hint: 'Sees every report' },
-  { key: 'accountant', label: 'Accountant', hint: 'Uploads, reconciles, reruns, corrects entries' },
-  { key: 'admin', label: 'Administrator', hint: 'Everything, plus deleting files, Rerun all, users and audit logs' },
+  { key: 'admin', label: 'Administrator', hint: 'Full access across modules; manages users and audit logs. Amounts remain locked.' },
+  { key: 'manager', label: 'Manager', hint: 'Uploads and deletes files; edits/deletes food collection and receipt entries; can rerun carry forward.' },
+  { key: 'salesperson', label: 'Salesperson', hint: 'Views all records without editing, deleting or uploading.' },
 ]
-const EMPTY_NEW = { username: '', full_name: '', password: '', role: 'accountant' }
+const EMPTY_NEW = { username: '', full_name: '', password: '', role: 'manager' }
 
 function formatTime(value) {
   if (!value) return 'Never'

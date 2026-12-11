@@ -5,12 +5,17 @@ import { ACCOUNT_FILE_ROLES } from '../../app/constants'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
 import { useBankEntries } from './useBankEntries'
+import { useAuth } from '../../auth/AuthProvider'
+import { useReport } from '../../app/ReportProvider'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 
 // Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
 // for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
 // Statement of Account tables also show each entry's match status against the bank statement.
 export default function AccountEntriesTable({ bank, kind }) {
   const { data, loading, error } = useBankEntries(bank, kind)
+  const { can } = useAuth()
+  const { deleteEntry, deletingEntry, setEditing, editSaving } = useReport()
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
   const label = ACCOUNT_FILE_ROLES.find(r => r.key === role)?.label || role
   const layout = kind === 'receipt' ? RECEIPT_TABLE_COLUMNS : STATEMENT_TABLE_COLUMNS
@@ -33,7 +38,7 @@ export default function AccountEntriesTable({ bank, kind }) {
     return { columns: built, csvColumns: csv }
   }, [layout, data, kind])
 
-  const rows = data?.rows || []
+  const rows = (data?.rows || []).map(row => ({ ...row, row_id: row.id, source_role: role }))
   const fileName = data?.upload?.file_name
   const summary = data?.match_summary
   return (
@@ -55,7 +60,7 @@ export default function AccountEntriesTable({ bank, kind }) {
       {error && <div className="notice error">{error}</div>}
       <DataTable
         key={`${role}-${columns.length}`}
-        columns={columns} rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
+      columns={[...columns, ...((can.admin || (can.edit && kind === 'receipt')) ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
         placeholder={`Search ${label} entries…`}
         emptyText={loading ? 'Loading…' : fileName ? `No ${label} entries for this date.` : `No ${label} uploaded for this date. Upload it on the Upload Files page.`}
         minWidth={layout ? 1180 : Math.max(1100, columns.length * 130)}

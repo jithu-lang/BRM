@@ -5,6 +5,7 @@ export default function LoginPage() {
   const { login, notice } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [role, setRole] = useState('salesperson')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -12,7 +13,7 @@ export default function LoginPage() {
     e.preventDefault()
     if (!username.trim() || !password || busy) return
     setBusy(true); setError('')
-    try { await login(username.trim(), password) }
+    try { await login(username.trim(), password, role) }
     catch (err) { setError(err?.message || 'Sign-in failed.'); setPassword('') }
     finally { setBusy(false) }
   }
@@ -33,6 +34,12 @@ export default function LoginPage() {
         <label className="field-label" htmlFor="login-password">Password</label>
         <input id="login-password" className="role-select" type="password" autoComplete="current-password"
           value={password} onChange={e => setPassword(e.target.value)} />
+        <label className="field-label" htmlFor="login-role">Role</label>
+        <select id="login-role" className="role-select" value={role} onChange={e => setRole(e.target.value)}>
+          <option value="admin">Administrator</option>
+          <option value="manager">Manager</option>
+          <option value="salesperson">Salesperson</option>
+        </select>
         <button type="submit" className="primary" disabled={busy || !username.trim() || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <p className="helper">Ask an administrator if you need an account or a new password.</p>
       </form>
