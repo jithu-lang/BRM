@@ -23,6 +23,19 @@ function initialFromUrl() {
 }
 
 const ReportCtx = createContext(null)
+const UPLOAD_MIN_INTERVAL_MS = 6000 // configured server limit defaults to 10 requests per minute
+const UPLOAD_MAX_RETRIES = 3
+
+function wait(ms) { return new Promise(resolve => window.setTimeout(resolve, ms)) }
+
+function retryAfterMs(response) {
+  const value = response.headers.get('Retry-After')
+  if (!value) return 0
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000)
+  const date = Date.parse(value)
+  return Number.isNaN(date) ? 0 : Math.max(0, date - Date.now())
+}
 
 export function ReportProvider({ children }) {
   const { can } = useAuth()
@@ -210,6 +223,7 @@ export function ReportProvider({ children }) {
     setUploading(true); resetNotices(); show()
     let stored = 0
     const reportDays = new Set()
+    let lastUploadStartedAt = 0
     for (let i = 0; i < files.length; i += 1) {
       if (!okType(files[i])) continue
       patch(i, { status: 'uploading', message: 'Checking format…' })
@@ -218,9 +232,32 @@ export function ReportProvider({ children }) {
       if (role) form.append('role', role)
       form.append('file', files[i])
       try {
-        const response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store' })
-        const { rawText, data } = await parseResponse(response)
-        if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+        let response
+        let parsed
+        for (let attempt = 0; attempt <= UPLOAD_MAX_RETRIES; attempt += 1) {
+          const spacing = UPLOAD_MIN_INTERVAL_MS - (Date.now() - lastUploadStartedAt)
+          if (spacing > 0) await wait(spacing)
+          lastUploadStartedAt = Date.now()
+          try {
+            response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store' })
+          } catch (error) {
+            if (attempt >= UPLOAD_MAX_RETRIES) throw error
+            const delay = Math.min(30000, 1000 * (2 ** attempt))
+            patch(i, { status: 'waiting', message: `Connection issue; retrying in ${Math.ceil(delay / 1000)}s…` })
+            await wait(delay)
+            continue
+          }
+          parsed = await parseResponse(response)
+          if (response.ok) break
+          const retryable = response.status === 429 || response.status >= 500
+          if (!retryable || attempt >= UPLOAD_MAX_RETRIES) {
+            throw new Error(describeError(parsed.data, parsed.rawText, response.status))
+          }
+          const delay = Math.max(retryAfterMs(response), Math.min(30000, 1000 * (2 ** attempt)))
+          patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` })
+          await wait(delay)
+        }
+        const { rawText, data } = parsed
         if (!data.upload_id || !data.role) throw new Error('Upload response did not contain upload_id / role.')
         ;(data.report_dates || [data.report_date || uploadDay]).forEach(day => validIso(day) && reportDays.add(day))
         stored += 1

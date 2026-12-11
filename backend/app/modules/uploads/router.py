@@ -1,4 +1,5 @@
 from datetime import date as Date
+import asyncio
 from typing import Optional
 import logging
 from io import BytesIO
@@ -24,11 +25,22 @@ from typing import Optional
 
 router = APIRouter(prefix="/api/bank-reconciliation", tags=["Uploads"])
 logger = logging.getLogger("brm.uploads")
+_upload_slots = asyncio.Semaphore(get_settings().max_concurrent_uploads)
+
+
+async def upload_slot():
+    """Bound simultaneous parsing/storage work within this API worker."""
+    await _upload_slots.acquire()
+    try:
+        yield
+    finally:
+        _upload_slots.release()
 
 
 @router.post("/upload")
 async def upload_file(request: Request, response: Response, file: UploadFile = File(...), report_date: str = Form(...),
-                     role: str = Form(""), user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")), db=Depends(get_db)):
+                     role: str = Form(""), user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")),
+                     _slot=Depends(upload_slot), db=Depends(get_db)):
     name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
     if not name.lower().endswith((".csv", ".xlsx", ".xls")):
         raise HTTPException(status_code=400, detail="Only CSV, XLSX and XLS files are supported.")
