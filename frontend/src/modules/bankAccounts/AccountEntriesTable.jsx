@@ -5,18 +5,43 @@ import { ACCOUNT_FILE_ROLES } from '../../app/constants'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
 import { useBankEntries } from './useBankEntries'
+import { buildBankStatementColumns } from '../bank/bankStatementColumns'
+import { useReport } from '../../app/ReportProvider'
 
 // Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
 // for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
 // Statement of Account tables also show each entry's match status against the bank statement.
 export default function AccountEntriesTable({ bank, kind }) {
   const { data, loading, error } = useBankEntries(bank, kind)
+  const report = useReport()
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
   const label = ACCOUNT_FILE_ROLES.find(r => r.key === role)?.label || role
   const layout = kind === 'receipt' ? RECEIPT_TABLE_COLUMNS : STATEMENT_TABLE_COLUMNS
+  const rawRows = data?.rows || []
+  const sameReportUpload = kind === 'statement'
+    && report.uploadedFiles?.bank_statement?.upload_id
+    && report.uploadedFiles.bank_statement.upload_id === data?.upload?.upload_id
+  const reportLinks = sameReportUpload ? (report.bankDetails?.rows || []) : []
+  const linksByRowId = new Map(reportLinks.map(row => [row.bank_row_id, row]))
+  const rows = kind === 'statement' ? rawRows.map(row => {
+    const link = linksByRowId.get(row.id)
+    if (link) return { ...row, ...link, id: row.id, values: row.values }
+    const pyName = (data?.columns || []).find(name => /^py[\s_.-]*(no|number)$/i.test(name.trim()))
+    const creditName = (data?.columns || []).find(name => /^credit( amount)?$/i.test(name.trim()))
+    const credit = Number(String(row.values?.[creditName] || '').replace(/,/g, '')) || 0
+    return {
+      ...row,
+      py_no: pyName ? row.values?.[pyName] : null,
+      match_status: credit > 0 ? 'Unmatched' : '—',
+    }
+  }) : rawRows
 
   const { columns, csvColumns } = useMemo(() => {
     const keys = data?.columns || []
+    if (kind === 'statement') {
+      const built = buildBankStatementColumns(keys)
+      return { columns: built, csvColumns: built.map(column => [column.label, column.text]) }
+    }
     const picked = layout || keys.map(header => ({ header, label: header, amount: AMOUNT_HEADER.test(String(header).trim()) }))
     const built = picked.map((col, index) => buildColumn(col, index, keys))
     // CSV: one column per sheet field (not the stacked cells), so it opens cleanly in Excel.
@@ -33,7 +58,6 @@ export default function AccountEntriesTable({ bank, kind }) {
     return { columns: built, csvColumns: csv }
   }, [layout, data, kind])
 
-  const rows = data?.rows || []
   const fileName = data?.upload?.file_name
   const summary = data?.match_summary
   return (

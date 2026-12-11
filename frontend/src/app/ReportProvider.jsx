@@ -2,11 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { API_BASE, apiFetch, describeError } from '../api/client'
 import { CARRY_COLUMNS } from '../components/collectionColumns'
 import { DATELESS_VIEWS, FILE_ROLES, NAV } from './constants'
-import { StatusDot } from '../components/cells'
-import { brtLabel, brtsOf, display, has, isUnmatched, safeNumber } from '../lib/format'
+import { brtsOf, has, isUnmatched, safeNumber } from '../lib/format'
 import { deleteColumn, editColumn } from '../components/EditEntryDialog'
 import { formatDay, todayIso, validIso } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
+import { buildBankStatementColumns } from '../modules/bank/bankStatementColumns'
 
 // The report of the selected date: state, actions (upload, reconcile, rerun, corrections) and
 // derived table data. Pages read it with useReport().
@@ -552,59 +552,7 @@ export function ReportProvider({ children }) {
   }, [collectionShown])
   const dashCarryCount = carryRows.length
 
-  // Bank statement: the sheet's own columns first (Date / Value date folded into Remarks),
-  // then Collection No (PY / BRT) with the match dot as the last column.
-  const bankColumns = useMemo(() => {
-    const names = bankDetails?.columns || []
-    const remarksName = names.find(n => /remark/i.test(n)) || names.find(n => /narration|description|particular/i.test(n))
-    const valueDateName = names.find(n => /^value[\s_.-]*(date|dt)$/i.test(n.trim()))
-    const isDateName = n => /^((txn|tran|trans|transaction|statement|posting|post|book|booking)[\s_.-]*)?(date|dt)$/i.test(n.trim())
-    const fold = Boolean(remarksName)
-    // Hidden sheet columns: the cheque number ("Chq No" / "Cheque No") and the spare "Column2".
-    const isHidden = name => /^(chq|cheque)[\s_.-]*(no|number|num)?\.?$/i.test(name.trim()) || /^column[\s_-]*2$/i.test(name.trim())
-    const original = names
-      .filter(name => !isHidden(name))
-      .filter(name => !(fold && (name === valueDateName || isDateName(name))))
-      .map(name => {
-        if (fold && name === remarksName) {
-          const valueDate = r => (valueDateName && has(r.values?.[valueDateName]) ? String(r.values[valueDateName]) : '')
-          const remark = r => (has(r.values?.[name]) ? String(r.values[name]) : '')
-          return {
-            key: `c:${name}`, label: name,
-            text: r => [valueDate(r), remark(r)].filter(Boolean).join(' '),
-            render: r => (
-              <div className="cell">
-                {valueDate(r) && <span className="sub">{valueDate(r)}</span>}
-                {remark(r) ? <span className="wrap">{remark(r)}</span> : <span className="none">—</span>}
-              </div>
-            ),
-          }
-        }
-        return {
-          key: `c:${name}`, label: name,
-          text: r => (has(r.values?.[name]) ? String(r.values[name]) : ''),
-          render: r => (has(r.values?.[name]) ? <span className="wrap">{String(r.values[name])}</span> : <span className="none">—</span>),
-        }
-      })
-    return [
-      ...original,
-      {
-        key: 'collection_number', label: 'Collection No (PY / BRT)',
-        text: r => [r.collection_number, r.py_no, brtLabel(r.brt), r.match_status].filter(has).join(' '),
-        render: r => (
-          <div className="with-dot">
-            <StatusDot tone={r.match_status === 'Matched' ? 'ok' : r.match_status === 'Unmatched' ? 'bad' : 'muted'} label={display(r.match_status)} />
-            <div className="cell">
-              <b>{display(r.collection_number)}</b>
-              {r.brt && <span className="brt">{brtLabel(r.brt)}</span>}
-              {r.linked_by === 'py_no' && <span className="tiny">linked by PY no</span>}
-              {r.linked_by === 'carry_forward' && <span className="tiny">matched by Rerun all{(r.carry_forward_dates || []).length ? ` · entry of ${r.carry_forward_dates.map(d => formatDay(d, false)).join(', ')}` : ''}</span>}
-            </div>
-          </div>
-        ),
-      },
-    ]
-  }, [bankDetails])
+  const bankColumns = useMemo(() => buildBankStatementColumns(bankDetails?.columns || []), [bankDetails])
 
   const documentTotal = safeNumber(details?.totals?.document_amount)
   const collectedTotal = safeNumber(details?.totals?.collected_amount)
