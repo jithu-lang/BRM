@@ -78,7 +78,7 @@ export default function DataTable({ columns, rows, csvName, csvColumns, emptyTex
           </thead>
           <tbody>
             {visibleRows.map((row, idx) => (
-              <tr key={idx}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render(row)}</td>)}</tr>
+              <tr key={idx}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
             ))}
             {!visibleRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
           </tbody>

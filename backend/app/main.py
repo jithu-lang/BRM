@@ -25,6 +25,7 @@ from app.modules.carry_forward.router import router as carry_forward_router
 from app.modules.reports.router import router as reports_router
 from app.modules.reports.service import backfill_report_uploads
 from app.modules.uploads.router import router as uploads_router
+from app.modules.tally.router import router as tally_router
 from app.modules.uploads.service import backfill_upload_metadata
 
 configure_logging(os.getenv("LOG_LEVEL", "INFO"))
@@ -85,7 +86,7 @@ def create_app() -> FastAPI:
             logger.exception("Database health check failed")
             raise HTTPException(status_code=503, detail="Database connection failed") from exc
 
-    for router in (auth_router, uploads_router, reports_router, carry_forward_router, audit_router,
+    for router in (tally_router, auth_router, uploads_router, reports_router, carry_forward_router, audit_router,
                    bank_accounts_router):
         app.include_router(router)
     return app

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import BankPage from '../modules/bank/BankPage'
 import CollectionPage from '../modules/collection/CollectionPage'
 import ReceiptPage from '../modules/receipt/ReceiptPage'
+import TallyPage from '../modules/tally/TallyPage'
 import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
 import ExcessPage from '../modules/excess/ExcessPage'
@@ -18,7 +19,7 @@ import { formatDay, formatStamp } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 
 // Pages that render without a saved report (their TMB / HDFC tables do not need one).
-const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt'])
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt', 'tally'])
 
 export default function App() {
   return (
@@ -142,6 +143,7 @@ function Shell() {
         {view === 'collection' && result && <CollectionPage />}
 
         {view === 'receipt' && <ReceiptPage />}
+        {view === 'tally' && <TallyPage />}
 
         {view === 'bank' && <BankPage />}
 

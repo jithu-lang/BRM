@@ -32,6 +32,7 @@ export const NAV = [
   { key: 'upload', label: 'Upload Files', icon: '↑' },
   { key: 'collection', label: 'Food Collection Details', icon: '▤' },
   { key: 'receipt', label: 'Receipt Details', icon: '▧' },
+  { key: 'tally', label: 'Tally', icon: '▤' },
   { key: 'bank', label: 'Bank Statement', icon: '▦' },
   { key: 'partial', label: 'Partially Paid', icon: '◑' },
   { key: 'excess', label: 'Excess Amount', icon: '＋' },
@@ -41,4 +42,4 @@ export const NAV = [
 ]
 
 // Pages that do not show the saved report of the selected date (no report notices on them).
-export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account'])
+export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account', 'tally'])

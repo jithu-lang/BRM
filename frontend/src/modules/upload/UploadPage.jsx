@@ -410,6 +410,10 @@ export default function UploadPage() {
   const [viewingKey, setViewingKey] = useState('')
   const [downloadingKey, setDownloadingKey] = useState('')
   const [historyActionError, setHistoryActionError] = useState('')
+  const [tallyUploading, setTallyUploading] = useState(false)
+  const [tallyUploadMessage, setTallyUploadMessage] = useState('')
+  const [tallyUploadError, setTallyUploadError] = useState('')
+
 
   useEffect(() => {
     let cancelled = false
@@ -525,6 +529,45 @@ export default function UploadPage() {
     }
   }
 
+  async function handleTallyUpload(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    if (!/\.xlsx?$/i.test(file.name)) {
+      setTallyUploadError('Please select an Excel workbook (.xlsx or .xls).')
+      return
+    }
+
+    setTallyUploading(true)
+    setTallyUploadError('')
+    setTallyUploadMessage('')
+
+    try {
+      const form = new FormData()
+      form.append('file', file)
+
+      const response = await apiFetch(`${API_BASE}/api/tally/uploads`, {
+        method: 'POST',
+        body: form,
+        cache: 'no-store',
+      })
+
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.detail || 'Tally workbook upload failed.')
+      }
+
+      setTallyUploadMessage(
+        `${file.name} uploaded successfully. Open Tally from the sidebar to view its transactions.`
+      )
+    } catch (error) {
+      setTallyUploadError(error.message || 'Tally workbook upload failed.')
+    } finally {
+      setTallyUploading(false)
+    }
+  }
+
   // Apply one shared date range to both uploaded-file history panels.
   const filteredHistory = history.filter(item => {
     const date = String(item.date || '').slice(0, 10)
@@ -616,6 +659,45 @@ export default function UploadPage() {
             Not uploaded yet (matches that need them show as Pending):{' '}
             {waitingFor.join(', ')}.
           </p>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
+          <div>
+            <h2>Upload Tally Cheque in Hand Book</h2>
+            <p className="helper">
+              Upload a Tally Excel workbook separately. Its transactions will
+              appear in the Tally section and will not affect reconciliation.
+            </p>
+          </div>
+        </div>
+
+        {can.edit ? (
+          <label className={`file-picker ${tallyUploading ? 'disabled' : ''}`}>
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              disabled={tallyUploading}
+              onChange={handleTallyUpload}
+            />
+            <span className="file-icon">↑</span>
+            <strong>
+              {tallyUploading ? 'Uploading Tally workbook…' : 'Choose Tally Excel workbook'}
+            </strong>
+            <small>Cheque in Hand Book · XLSX or XLS</small>
+          </label>
+        ) : (
+          <div className="notice warn">
+            Your role can view Tally transactions but cannot upload workbooks.
+          </div>
+        )}
+
+        {tallyUploadMessage && (
+          <div className="notice success">{tallyUploadMessage}</div>
+        )}
+        {tallyUploadError && (
+          <div className="notice error">{tallyUploadError}</div>
         )}
       </section>
 

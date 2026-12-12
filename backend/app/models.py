@@ -7,11 +7,12 @@ from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteRe
 from app.modules.sources.bank_account_models import (  # noqa: F401
     HdfcBankStatementRow, HdfcReceiptRow, TmbBankStatementRow, TmbReceiptRow,
 )
-from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet  # noqa: F401
+from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet
+from app.modules.tally.models import TallyUpload  # noqa: F401
 
 __all__ = [
     "AuditLog", "User", "UserSession", "CarryForwardMatch", "ReconciliationReport", "ReportUpload",
     "BankStatementRow", "ChallanRow", "CigaretteReceiptRow", "CollectionRow",
     "TmbReceiptRow", "HdfcReceiptRow", "TmbBankStatementRow", "HdfcBankStatementRow",
-    "SheetColumn", "UploadDate", "UploadedFile", "UploadedSheet",
+    "SheetColumn", "UploadDate", "UploadedFile", "UploadedSheet", "TallyUpload",
 ]
