@@ -151,7 +151,10 @@ export default function UploadTracker({ onDateSelect }) {
   } = useReport()
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
-  const uploadDisabled = !can.edit || uploading || busy
+  const [tallyUploading, setTallyUploading] = useState(false)
+  const [tallyUploadMessage, setTallyUploadMessage] = useState('')
+  const [tallyUploadError, setTallyUploadError] = useState('')
+  const uploadDisabled = !can.edit || uploading || busy || tallyUploading
   const takeFiles = list => { const files = Array.from(list || []); if (files.length && !uploadDisabled) processFiles(files) }
   const dropHandlers = can.edit ? {
     onDragEnter: e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current += 1; setDragging(true) },
@@ -159,6 +162,37 @@ export default function UploadTracker({ onDateSelect }) {
     onDragLeave: e => { if (!hasFiles(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) },
     onDrop: e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current = 0; setDragging(false); takeFiles(e.dataTransfer.files) },
   } : {}
+  async function handleTallyUpload(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    if (!/\.xlsx?$/i.test(file.name)) {
+      setTallyUploadError('Choose a Tally Excel workbook (.xlsx or .xls).')
+      setTallyUploadMessage('')
+      return
+    }
+
+    setTallyUploading(true)
+    setTallyUploadError('')
+    setTallyUploadMessage('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const response = await apiFetch(`${API_BASE}/api/tally/uploads`, {
+        method: 'POST', body: form, cache: 'no-store',
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Tally workbook upload failed.')
+      const sheets = Array.isArray(data.sheets) ? data.sheets : []
+      const transactionCount = sheets.reduce((total, sheet) => total + Number(sheet.transaction_count || 0), 0)
+      setTallyUploadMessage(`${file.name}: extracted ${transactionCount.toLocaleString('en-IN')} transactions from ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}.`)
+    } catch (error) {
+      setTallyUploadError(error.message || 'Tally workbook upload failed.')
+    } finally {
+      setTallyUploading(false)
+    }
+  }
   const waitingFor = FILE_ROLES.filter(role => role.key !== 'bank_statement' && !uploadedFiles[role.key]).map(role => role.label)
   if (!uploadedFiles.bank_statement) waitingFor.unshift('TMB or HDFC Bank Statement')
 
@@ -236,6 +270,10 @@ export default function UploadTracker({ onDateSelect }) {
                 onChange={e => { const picked = e.target.files; takeFiles(picked); e.target.value = '' }} />
               <span aria-hidden="true">⬆</span>{uploading ? 'Uploading…' : reconciling ? 'Reconciling…' : 'Upload'}
             </label>
+            <label className="track-upload-btn" title="Upload and extract a Tally Cheque in Hand workbook">
+              <input type="file" accept=".xlsx,.xls" disabled={uploadDisabled} onChange={handleTallyUpload} />
+              <span aria-hidden="true">⬆</span>{tallyUploading ? 'Extracting Tally…' : 'Upload Tally'}
+            </label>
             <span className="track-drop-hint">or drop files here</span>
           </>}
           <span className={`track-count${allFilesUploaded ? ' complete' : ''}`} title={`Files uploaded for ${formatDay(reportDate, false)}`}>
@@ -305,8 +343,10 @@ export default function UploadTracker({ onDateSelect }) {
         <span><i className="sun-box" /> Sunday</span>
       </div>
 
-      {(uploadLog.length > 0 || reconciling || (uploadedCount > 0 && !uploading)) && (
+      {(uploadLog.length > 0 || reconciling || (uploadedCount > 0 && !uploading) || tallyUploadMessage || tallyUploadError) && (
         <div className="track-status">
+          {tallyUploadMessage && <div className="notice success" role="status">{tallyUploadMessage}</div>}
+          {tallyUploadError && <div className="notice error" role="alert">{tallyUploadError}</div>}
           {uploadLog.length > 0 && (
             <ul className="upload-log" aria-live="polite">
               {uploadLog.map(item => (
