@@ -65,10 +65,10 @@ def _issue(db, user: User, session: UserSession) -> IssuedTokens:
     return IssuedTokens(access, expires_in, refresh, user, session.id)
 
 
-def login(db, username: str, password: str, ip: str | None, user_agent: str | None) -> IssuedTokens:
+def login(db, username: str, password: str, role: str, ip: str | None, user_agent: str | None) -> IssuedTokens:
     user = find_user(db, username)
     ok = security.verify_password(password, user.password_hash if user else security.DUMMY_PASSWORD_HASH)
-    if not user or not ok or not user.is_active:
+    if not user or not ok or not user.is_active or user.role != role:
         audit.record(db, Actor(user_id=user.id if user else None, username=username.strip()[:80]),
                      "auth.login_failed", status="failure", entity_type="user",
                      entity_id=str(user.id) if user else None,
@@ -184,7 +184,7 @@ def _check_password(password: str) -> None:
         raise HTTPException(status_code=400, detail=problem)
 
 
-def create_user(db, actor: Actor | None, username: str, password: str, role: str = "viewer",
+def create_user(db, actor: Actor | None, username: str, password: str, role: str = "salesperson",
                 full_name: str | None = None) -> User:
     if role not in ROLES:
         raise HTTPException(status_code=400, detail="Unknown role.")
@@ -249,17 +249,26 @@ def change_own_password(db, actor: CurrentUser, current_password: str, new_passw
 
 
 def bootstrap_admin(db) -> None:
-    """Create the first admin from BOOTSTRAP_ADMIN_USERNAME / _PASSWORD when no user exists yet."""
+    """Create configured starter accounts if their usernames are not already present."""
     settings = get_settings()
-    if db.query(User.id).first() is not None:
-        return
-    if not settings.bootstrap_admin_username or not settings.bootstrap_admin_password:
+    if db.query(User.id).first() is None and settings.bootstrap_admin_username and settings.bootstrap_admin_password:
+        create_user(db, Actor(username="system"), settings.bootstrap_admin_username,
+                    settings.bootstrap_admin_password, role="admin", full_name="Administrator")
+        logger.info("Created the first admin user '%s'", settings.bootstrap_admin_username)
+    elif db.query(User.id).first() is None:
         logger.warning("No users exist yet. Set BOOTSTRAP_ADMIN_USERNAME and BOOTSTRAP_ADMIN_PASSWORD in .env, "
                        "or run: python -m scripts.create_admin")
+    if not settings.bootstrap_role_password:
         return
-    create_user(db, Actor(username="system"), settings.bootstrap_admin_username,
-                settings.bootstrap_admin_password, role="admin", full_name="Administrator")
-    logger.info("Created the first admin user '%s'", settings.bootstrap_admin_username)
+    configured = (
+        (settings.bootstrap_manager_username, "manager", "Manager"),
+        (settings.bootstrap_salesperson_username, "salesperson", "Salesperson"),
+    )
+    for username, role, full_name in configured:
+        if username and find_user(db, username) is None:
+            create_user(db, Actor(username="system"), username, settings.bootstrap_role_password,
+                        role=role, full_name=full_name)
+            logger.info("Created the starter %s account '%s'", role, username)
 
 
 def cleanup_sessions(db) -> int:

@@ -49,7 +49,7 @@ def login(payload: LoginIn, request: Request, response: Response, db=Depends(get
     ip = client_ip(request)
     check_limit("login_ip", f"ip:{ip}")
     check_limit("login_ip_user", f"{ip}:{payload.username.strip().lower()}")
-    tokens = service.login(db, payload.username, payload.password, ip, request.headers.get("user-agent"))
+    tokens = service.login(db, payload.username, payload.password, payload.role, ip, request.headers.get("user-agent"))
     reset_limit("login_ip_user", f"{ip}:{payload.username.strip().lower()}")
     return _token_response(response, tokens)
 

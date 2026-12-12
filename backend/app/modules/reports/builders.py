@@ -251,6 +251,7 @@ def collection_details_from_rows(
             "doc_date": bill["doc_date"], "document_type": bill["document_type"],
             "document_number": bill["document_number"], "collection_numbers": bill["collection_numbers"],
             "cheque_numbers": bill["cheque_numbers"], "row_count": bill["row_count"],
+            "source_role": "collection_sheet", "source_row_id": bill["row_ids"][0] if bill["row_ids"] else None,
         }
         if collected > 0 and document_amount > 0 and collected < document_amount - tolerance:
             partially_paid.append({

@@ -23,11 +23,11 @@ export function AuthProvider({ children }) {
     setNotice('Your session has ended. Please sign in again.')
   }), [])
 
-  const login = useCallback(async (username, password) => {
+  const login = useCallback(async (username, password, role) => {
     const response = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST', credentials: 'include', cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, role }),
     })
     const { rawText, data } = await parseResponse(response)
     if (!response.ok) throw new Error(describeError(data, rawText, response.status))
@@ -43,8 +43,9 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     user, status, notice, login, logout, setUser,
     can: {
-      edit: user?.role === 'accountant' || user?.role === 'admin', // upload, reconcile, rerun, correct entries
-      admin: user?.role === 'admin', // delete uploads, Rerun all, users, audit logs
+      admin: user?.role === 'admin',
+      edit: user?.role === 'manager' || user?.role === 'admin', // upload, rerun and collection/receipt corrections
+      reconcile: user?.role === 'admin',
     },
   }), [user, status, notice, login, logout])
 

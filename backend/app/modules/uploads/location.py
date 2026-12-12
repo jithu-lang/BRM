@@ -38,6 +38,17 @@ def location_of(customer_code) -> str | None:
     return _BY_PREFIX.get(str(customer_code or "").strip().upper()[:3])
 
 
+def location_from_text(value) -> str | None:
+    """Resolve an OUName or descriptive location field to a tracker location."""
+    text = str(value or "").strip().casefold()
+    if not text:
+        return None
+    for name, prefix in LOCATION_CODES.items():
+        if name.casefold() in text or prefix.casefold() in text:
+            return name
+    return None
+
+
 # Column names tried, in order, for the customer code on the TMB / HDFC receipt tables.
 # If your table uses another name, add it here.
 BANK_CODE_COLUMNS = ("customer_code", "code", "party_code", "outlet_code", "customer_id", "party_id", "account_code")

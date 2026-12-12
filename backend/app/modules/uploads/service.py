@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+import logging
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from app.modules.audit import service as audit
 from app.modules.sources.repository import ROLE_MODELS, business_dates, rows_for_report_date
 from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet
 from app.modules.uploads.parsing.roles import ROLE_LABELS
+
+logger = logging.getLogger("brm.uploads")
 
 
 def store_upload(db, actor, filename: str, content: bytes, fallback_date: date, documents: list[dict]) -> dict:
@@ -98,6 +101,57 @@ def upload_counts_by_date(db) -> dict:
     rows = db.query(UploadDate.report_date, func.count(UploadDate.id)).group_by(UploadDate.report_date).all()
     return {day: count for day, count in rows}
 
+
+def collection_upload_preview(documents: list[dict], fallback_date: date) -> dict:
+    """Summarize collection modes by business date without storing the uploaded file."""
+    from collections import Counter, defaultdict
+
+    by_day: dict[date, Counter] = defaultdict(Counter)
+    collection_row_count = 0
+    other_document_count = 0
+    for document in documents:
+        if document.get("role") != "collection_sheet":
+            other_document_count += 1
+            continue
+        for row in document.get("records", []):
+            day = row_date(row, "collection_sheet") or fallback_date
+            mode = str(row.get("collection_mode") or "").strip().lower() or "(blank)"
+            by_day[day][mode] += 1
+            collection_row_count += 1
+
+    dates = []
+    for day, modes in sorted(by_day.items()):
+        total = sum(modes.values())
+        cheque_rows = sum(count for mode, count in modes.items() if "cheque" in mode)
+        dates.append({
+            "date": day.isoformat(),
+            "total_rows": total,
+            "cheque_rows": cheque_rows,
+            "mode_counts": dict(modes),
+        })
+    return {
+        "collection_row_count": collection_row_count,
+        "other_document_count": other_document_count,
+        "dates": dates,
+        "cash_only_dates": [day for day in dates if day["total_rows"] and not day["cheque_rows"]],
+    }
+
+
+def exclude_collection_dates(documents: list[dict], excluded_dates: set[date], fallback_date: date | None = None) -> list[dict]:
+    """Drop only collection rows belonging to dates the user chose to skip."""
+    if not excluded_dates:
+        return documents
+    retained = []
+    for document in documents:
+        if document.get("role") != "collection_sheet":
+            retained.append(document)
+            continue
+        rows = [row for row in document.get("records", [])
+                if (row_date(row, "collection_sheet") or fallback_date) not in excluded_dates]
+        if rows:
+            retained.append({**document, "records": rows})
+    return retained
+
 def upload_status(db, start: date, end: date, location: str = "") -> dict:
     """Return daily upload state for core files and TMB/HDFC account documents."""
     from app.modules.sources.bank_account_models import HdfcReceiptRow, TmbReceiptRow
@@ -115,8 +169,7 @@ def upload_status(db, start: date, end: date, location: str = "") -> dict:
         day = link.report_date.isoformat()
         documents = uploaded.setdefault(day, {})
         if link.role in core_roles:
-            if link.role == "bank_statement" and location and upload_locations.statement_location(file) != location:
-                continue
+            # Bank statements cover the full account and apply to every customer location.
             documents.setdefault(link.role, {"uploaded": True, "file_name": file.original_filename})
         elif link.role in ("tmb_receipt", "hdfc_receipt"):
             key = "tmb" if link.role == "tmb_receipt" else "hdfc"
@@ -220,7 +273,7 @@ def upload_rows_for_date(db, upload_id: str, report_date: date) -> dict:
         if column.name not in ("id", "upload_id", "raw_json")
     ]
     records = [
-        {column: getattr(row, column, None) for column in columns}
+        {**{column: getattr(row, column, None) for column in columns}, "row_id": row.id, "source_role": role}
         for row in rows
     ]
     return {
@@ -233,6 +286,119 @@ def upload_rows_for_date(db, upload_id: str, report_date: date) -> dict:
         "rows": records,
         "row_count": len(records),
     }
+
+
+def delete_source_row(db, actor, role: str, row_id: int, report_date: date) -> dict:
+    """Delete a source entry, rebuild reports that used the file, and enforce manager scope."""
+    from app.modules.carry_forward.models import CarryForwardMatch
+    from app.modules.reports import service as reports
+    from app.modules.reports.models import ReconciliationReport, ReportUpload
+
+    if role not in ROLE_MODELS:
+        raise HTTPException(status_code=400, detail="Unknown source module.")
+    if getattr(actor, "role", None) == "manager" and role not in {"collection_sheet", "cig_receipt_sheet", "tmb_receipt", "hdfc_receipt"}:
+        raise HTTPException(status_code=403, detail="Managers can delete rows only from Collection and Receipt Details.")
+    model = ROLE_MODELS[role]
+    row = db.query(model).filter(model.id == row_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source row not found.")
+    upload_id = row.upload_id
+    report = reports.get_report(db, report_date)
+    is_report_source = report is not None and upload_id in (report.upload_ids or {}).values()
+    if not is_report_source and row_date(row, role) != report_date:
+        raise HTTPException(status_code=404, detail="That row is not part of the selected report date.")
+    affected = {day for (day,) in db.query(ReportUpload.report_date).filter(ReportUpload.upload_id == upload_id).distinct()}
+    if is_report_source:
+        affected.add(report_date)
+    target = {"collection_sheet": "collection", "cig_receipt_sheet": "cigarette"}.get(role)
+    if target:
+        db.query(CarryForwardMatch).filter(CarryForwardMatch.target == target,
+                                           CarryForwardMatch.row_id == row_id).delete(synchronize_session=False)
+    else:
+        db.query(CarryForwardMatch).filter(CarryForwardMatch.evidence_upload_id == upload_id,
+                                           CarryForwardMatch.evidence_row_id == row_id).delete(synchronize_session=False)
+    db.delete(row)
+    db.flush()
+    audit.record(db, actor.actor, "source_row.delete", entity_type=f"{role}_row", entity_id=str(row_id),
+                 report_date=report_date, meta={"upload_id": upload_id})
+    rebuilt, failed = [], []
+    for day in sorted(affected):
+        saved = db.query(ReconciliationReport).filter(ReconciliationReport.report_date == day).first()
+        if saved is None or upload_id not in (saved.upload_ids or {}).values():
+            continue
+        try:
+            reports.run_reconciliation(db, actor.actor, dict(saved.upload_ids), day,
+                                       bool((saved.payload or {}).get("rerun")))
+            rebuilt.append(day.isoformat())
+        except Exception:
+            db.rollback()
+            logger.exception("Could not rebuild report after deleting source row %s", row_id)
+            failed.append(day.isoformat())
+    if failed and not rebuilt:
+        raise HTTPException(status_code=500, detail="The row could not be deleted because its report could not be rebuilt.")
+    if not rebuilt and not failed:
+        db.commit()
+        invalidate_data()
+    return {"deleted": True, "role": role, "row_id": row_id, "rebuilt_dates": rebuilt, "failed_dates": failed}
+
+
+EDITABLE_SOURCE_FIELDS = {
+    "collection_sheet": {"cheque_no"}, "cig_receipt_sheet": {"ins_no"},
+    "challan_statement": {"cheque_no"}, "bank_statement": {"remarks", "particulars", "py_no", "chq_no"},
+    "tmb_receipt": {"voucher_number", "ref_no", "remarks", "particulars", "instrument_number"},
+    "hdfc_receipt": {"voucher_number", "ref_no", "remarks", "particulars", "instrument_number"},
+    "tmb_bank_statement": {"chq_no", "remarks", "py_no", "particulars"},
+    "hdfc_bank_statement": {"chq_no", "remarks", "py_no", "particulars"},
+}
+
+
+def edit_source_row(db, actor, role: str, row_id: int, report_date: date, field: str, value: str) -> dict:
+    """Allow reference-only edits; amount and date fields are never accepted."""
+    from app.modules.reports import service as reports
+    from app.modules.reports.models import ReconciliationReport, ReportUpload
+
+    if role not in ROLE_MODELS or field not in EDITABLE_SOURCE_FIELDS.get(role, set()):
+        raise HTTPException(status_code=400, detail="That field cannot be edited.")
+    manager_roles = {"collection_sheet", "cig_receipt_sheet", "tmb_receipt", "hdfc_receipt"}
+    if getattr(actor, "role", None) == "manager" and role not in manager_roles:
+        raise HTTPException(status_code=403, detail="Managers can edit only Collection and Receipt references.")
+    value = (value or "").strip()
+    if not value:
+        raise HTTPException(status_code=400, detail="The reference cannot be empty.")
+    model = ROLE_MODELS[role]
+    row = db.query(model).filter(model.id == row_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source row not found.")
+    upload_id = row.upload_id
+    saved_report = reports.get_report(db, report_date)
+    if (saved_report is None or upload_id not in (saved_report.upload_ids or {}).values()) and row_date(row, role) != report_date:
+        if row_date(row, role) != report_date:
+            raise HTTPException(status_code=404, detail="That row is not part of the selected report date.")
+    before = getattr(row, field)
+    setattr(row, field, value)
+    if field in {"remarks", "particulars", "py_no", "chq_no", "instrument_number", "ref_no", "voucher_number"}:
+        raw = dict(getattr(row, "raw_json", None) or {})
+        aliases = {field.replace("_", ""), field.lower()}
+        keys = [key for key in raw if "".join(ch for ch in str(key).lower() if ch.isalnum()) in aliases]
+        for key in keys or [field]:
+            raw[key] = value
+        row.raw_json = raw
+    audit.record(db, actor.actor, "source_row.edit", entity_type=f"{role}_row", entity_id=str(row_id),
+                 report_date=report_date, before={field: before}, after={field: value}, meta={"upload_id": upload_id})
+    links = db.query(ReportUpload.report_date).filter(ReportUpload.upload_id == upload_id).distinct().all()
+    affected = {day for (day,) in links} | {report_date}
+    rebuilt = []
+    for day in sorted(affected):
+        saved = db.query(ReconciliationReport).filter(ReconciliationReport.report_date == day).first()
+        if saved is None or upload_id not in (saved.upload_ids or {}).values():
+            continue
+        reports.run_reconciliation(db, actor.actor, dict(saved.upload_ids), day,
+                                   bool((saved.payload or {}).get("rerun")))
+        rebuilt.append(day.isoformat())
+    if not rebuilt:
+        db.commit()
+        invalidate_data()
+    return {"edited": True, "role": role, "row_id": row_id, "field": field, "rebuilt_dates": rebuilt}
 
 
 def delete_upload(db, actor, upload_id: str, report_date: date | None = None) -> dict:

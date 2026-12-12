@@ -46,10 +46,7 @@ def _bank_rows_around(db, bank: str, day: date, location: str | None = None) -> 
         upload = latest_uploads_for_date(db, current).get(role)
         if not upload:
             continue
-        if location:
-            uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload["upload_id"]).first()
-            if not uploaded_file or upload_locations.statement_location(uploaded_file) != location:
-                continue
+        # Bank statements are account-wide, so include them for every customer location.
         for row in rows_for_report_date(db, role, upload["upload_id"], current):
             if row.id in seen:
                 continue
@@ -91,15 +88,10 @@ def entries(db, day: date, bank: str, kind: str, location: str | None = None) ->
     role = role_for(bank, kind)
     upload = latest_uploads_for_date(db, day).get(role)
     rows = rows_for_report_date(db, role, upload["upload_id"], day) if upload else []
-    if location:
-        if kind == "statement":
-            uploaded_file = db.query(UploadedFile).filter(UploadedFile.upload_id == upload["upload_id"]).first() if upload else None
-            if not uploaded_file or upload_locations.statement_location(uploaded_file) != location:
-                rows = []
-        else:
-            rows = [row for row in rows
-                    if upload_locations.location_from_text(row.ou_name) == location
-                    or upload_locations.location_of(row.ou_name) == location]
+    if location and kind == "receipt":
+        rows = [row for row in rows
+                if upload_locations.location_from_text(row.ou_name) == location
+                or upload_locations.location_of(row.ou_name) == location]
 
     columns: list[str] = []
     for row in rows:  # header order as uploaded, across every header block read

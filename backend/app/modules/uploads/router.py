@@ -10,11 +10,12 @@ import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from app.core.cache import cached_json
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit
-from app.modules.auth.dependencies import admin_only, any_user, can_edit
+from app.modules.auth.dependencies import any_user, can_edit
 from app.modules.auth.service import CurrentUser
 from app.modules.uploads import service
 from app.modules.sources.repository import ROLE_MODELS
@@ -39,8 +40,8 @@ async def upload_slot():
 
 @router.post("/upload")
 async def upload_file(request: Request, response: Response, file: UploadFile = File(...), report_date: str = Form(...),
-                     role: str = Form(""), user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("upload")),
-                     _slot=Depends(upload_slot), db=Depends(get_db)):
+                     role: str = Form(""), exclude_dates: str = Form(""), user: CurrentUser = Depends(can_edit),
+                     _=Depends(rate_limit("upload")), _slot=Depends(upload_slot), db=Depends(get_db)):
     name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
     if not name.lower().endswith((".csv", ".xlsx", ".xls")):
         raise HTTPException(status_code=400, detail="Only CSV, XLSX and XLS files are supported.")
@@ -56,8 +57,39 @@ async def upload_file(request: Request, response: Response, file: UploadFile = F
     except Exception:
         logger.exception("Spreadsheet parsing failed (reference %s)", getattr(request.state, "request_id", "-"))
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
+    excluded = set()
+    for value in filter(None, (item.strip() for item in exclude_dates.split(","))):
+        try:
+            excluded.add(Date.fromisoformat(value))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Excluded dates must use YYYY-MM-DD format.") from None
+    documents = service.exclude_collection_dates(documents, excluded, day)
+    if not documents:
+        raise HTTPException(status_code=400, detail="No records remain to upload after skipping the selected dates.")
     response.headers["Cache-Control"] = "no-store"
     return service.store_upload(db, user, name, content, day, documents)
+
+
+@router.post("/upload-preview")
+async def preview_upload(file: UploadFile = File(...), report_date: str = Form(...), role: str = Form(""),
+                        _: CurrentUser = Depends(can_edit), __=Depends(rate_limit("read"))):
+    name = (file.filename or "upload").replace("\\", "/").split("/")[-1]
+    if not name.lower().endswith((".csv", ".xlsx", ".xls")):
+        raise HTTPException(status_code=400, detail="Only CSV, XLSX and XLS files are supported.")
+    content = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if len(content) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File exceeds the upload size limit.")
+    try:
+        day = Date.fromisoformat(report_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from None
+    try:
+        documents = read_documents(content, name, role or None)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
+    if not documents:
+        raise HTTPException(status_code=400, detail="Could not recognize a supported document header in this file.")
+    return service.collection_upload_preview(documents, day)
 
 
 @router.get("/restore/latest-uploads")
@@ -124,7 +156,7 @@ def download_upload_rows(upload_id: str, date: str, _: CurrentUser = Depends(any
 
 
 @router.delete("/uploads/{upload_id}")
-def remove_upload(upload_id: str, date: Optional[str] = None, user: CurrentUser = Depends(admin_only),
+def remove_upload(upload_id: str, date: Optional[str] = None, user: CurrentUser = Depends(can_edit),
                   __=Depends(rate_limit("delete_upload")), db=Depends(get_db)):
     day = None
     if date:
@@ -133,6 +165,34 @@ def remove_upload(upload_id: str, date: Optional[str] = None, user: CurrentUser 
         except ValueError:
             raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
     return service.delete_upload(db, user, upload_id, day)
+
+
+@router.delete("/rows/{role}/{row_id}")
+def remove_source_row(role: str, row_id: int, report_date: str, response: Response,
+                      user: CurrentUser = Depends(can_edit), __=Depends(rate_limit("delete_upload")), db=Depends(get_db)):
+    try:
+        day = Date.fromisoformat(report_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Report date must use YYYY-MM-DD format.") from None
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return service.delete_source_row(db, user, role, row_id, day)
+
+
+class SourceRowEditRequest(BaseModel):
+    report_date: str
+    field: str
+    value: str
+
+
+@router.patch("/rows/{role}/{row_id}")
+def edit_source_row(role: str, row_id: int, payload: SourceRowEditRequest, response: Response,
+                    user: CurrentUser = Depends(can_edit), __=Depends(rate_limit("reconcile")), db=Depends(get_db)):
+    try:
+        day = Date.fromisoformat(payload.report_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Report date must use YYYY-MM-DD format.") from None
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return service.edit_source_row(db, user, role, row_id, day, payload.field, payload.value)
 from typing import Optional
 
 @router.get("/upload-status")

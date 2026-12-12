@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.core.cache import cached_json
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit
-from app.modules.auth.dependencies import admin_only, any_user, can_edit
+from app.modules.auth.dependencies import any_user, can_edit
 from app.modules.auth.service import CurrentUser
 from app.modules.carry_forward import service
 
@@ -22,7 +22,6 @@ class CarryEditRequest(BaseModel):
     target: Literal["collection", "cigarette"]  # collection row, or cigarette register row
     row_id: int
     cheque_no: str  # corrected cheque / instrument reference
-    amount: float  # corrected collected amount (collection row) or Debit amount (register row)
 
 
 class CarryDeleteRequest(BaseModel):
@@ -41,7 +40,7 @@ def edit_entry(payload: CarryEditRequest, response: Response, user: CurrentUser 
     """Correct a typo in a carry forward entry, re-run the matching and save the report."""
     response.headers["Cache-Control"] = NO_STORE
     return service.edit_entry(db, user.actor, payload.report_date, payload.target, payload.row_id,
-                              payload.cheque_no, payload.amount)
+                              payload.cheque_no)
 
 
 @router.post("/delete")
@@ -74,7 +73,7 @@ def all_carry_forward(request: Request, _: CurrentUser = Depends(any_user), __=D
 
 
 @router.post("/rerun-all")
-def rerun_all(response: Response, user: CurrentUser = Depends(admin_only), _=Depends(rate_limit("rerun_all")),
+def rerun_all(response: Response, user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("rerun_all")),
               db=Depends(get_db)):
     """Match every date's carry forward entries against all uploaded bank statements and challans."""
     response.headers["Cache-Control"] = NO_STORE

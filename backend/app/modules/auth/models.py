@@ -5,7 +5,7 @@ from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, St
 
 from app.core.database import Base
 
-ROLES = ("viewer", "accountant", "admin")
+ROLES = ("salesperson", "manager", "admin")
 
 
 def _now():
@@ -18,7 +18,7 @@ class User(Base):
     username = Column(String(80), nullable=False)
     full_name = Column(String(200), nullable=True)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(20), nullable=False, default="viewer")
+    role = Column(String(20), nullable=False, default="salesperson")
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=_now, onupdate=_now)

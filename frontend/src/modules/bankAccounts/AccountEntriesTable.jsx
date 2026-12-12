@@ -6,7 +6,9 @@ import { formatAmount, formatPlain, has } from '../../lib/format'
 import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
 import { useBankEntries } from './useBankEntries'
 import { buildBankStatementColumns } from '../bank/bankStatementColumns'
+import { useAuth } from '../../auth/AuthProvider'
 import { useReport } from '../../app/ReportProvider'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 
 // Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
 // for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
@@ -14,6 +16,8 @@ import { useReport } from '../../app/ReportProvider'
 export default function AccountEntriesTable({ bank, kind }) {
   const { data, loading, error } = useBankEntries(bank, kind)
   const report = useReport()
+  const { can } = useAuth()
+  const { deleteEntry, deletingEntry, setEditing } = report
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
   const label = ACCOUNT_FILE_ROLES.find(r => r.key === role)?.label || role
   const layout = kind === 'receipt' ? RECEIPT_TABLE_COLUMNS : STATEMENT_TABLE_COLUMNS
@@ -23,18 +27,20 @@ export default function AccountEntriesTable({ bank, kind }) {
     && report.uploadedFiles.bank_statement.upload_id === data?.upload?.upload_id
   const reportLinks = sameReportUpload ? (report.bankDetails?.rows || []) : []
   const linksByRowId = new Map(reportLinks.map(row => [row.bank_row_id, row]))
-  const rows = kind === 'statement' ? rawRows.map(row => {
+  const rows = (kind === 'statement' ? rawRows.map(row => {
     const link = linksByRowId.get(row.id)
-    if (link) return { ...row, ...link, id: row.id, values: row.values }
+    if (link) return { ...row, ...link, id: row.id, row_id: row.id, source_role: role, values: row.values }
     const pyName = (data?.columns || []).find(name => /^py[\s_.-]*(no|number)$/i.test(name.trim()))
     const creditName = (data?.columns || []).find(name => /^credit( amount)?$/i.test(name.trim()))
     const credit = Number(String(row.values?.[creditName] || '').replace(/,/g, '')) || 0
     return {
       ...row,
+      row_id: row.id,
+      source_role: role,
       py_no: pyName ? row.values?.[pyName] : null,
       match_status: credit > 0 ? 'Unmatched' : '—',
     }
-  }) : rawRows
+  }) : rawRows.map(row => ({ ...row, row_id: row.id, source_role: role })))
 
   const { columns, csvColumns } = useMemo(() => {
     const keys = data?.columns || []
@@ -79,7 +85,8 @@ export default function AccountEntriesTable({ bank, kind }) {
       {error && <div className="notice error">{error}</div>}
       <DataTable
         key={`${role}-${columns.length}`}
-        columns={columns} rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
+        columns={[...columns, ...((can.admin || (can.edit && kind === 'receipt')) ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
+        rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
         placeholder={`Search ${label} entries…`}
         emptyText={loading ? 'Loading…' : fileName ? `No ${label} entries for this date.` : `No ${label} uploaded for this date. Upload it on the Upload Files page.`}
         minWidth={layout ? 1180 : Math.max(1100, columns.length * 130)}

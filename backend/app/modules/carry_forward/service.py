@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from decimal import Decimal
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -28,21 +27,20 @@ from app.modules.sources.repository import ROLE_MODELS
 # ---------------------------------------------------------------------------
 # Correct an entry (one level of undo / redo per date)
 # ---------------------------------------------------------------------------
-def _set_row_values(db, upload_ids: dict, target: str, row_id: int, cheque_no, amount) -> dict:
-    """Write the reference and amount of one stored row (no commit); returns what was there before."""
+def _set_row_values(db, upload_ids: dict, target: str, row_id: int, cheque_no) -> dict:
+    """Write only the reference of one stored row (no commit); returns what was there before."""
     role = "collection_sheet" if target == "collection" else "cig_receipt_sheet"
     model = ROLE_MODELS[role]
     row = db.query(model).filter(model.id == row_id, model.upload_id == upload_ids.get(role)).first()
     if row is None:
         raise HTTPException(status_code=404, detail="That row is not part of this report's files.")
-    value = None if amount is None else Decimal(str(round(float(amount), 2)))
     if target == "collection":
-        before = {"cheque_no": row.cheque_no, "amount": float(row.collected_amount) if row.collected_amount is not None else None}
-        row.cheque_no, row.collected_amount = cheque_no, value
+        before = {"cheque_no": row.cheque_no}
+        row.cheque_no = cheque_no
         label = " · ".join(str(x) for x in (row.customer_name, row.doc_number) if x)
     else:
-        before = {"cheque_no": row.ins_no, "amount": float(row.debit) if row.debit is not None else None}
-        row.ins_no, row.debit = cheque_no, value
+        before = {"cheque_no": row.ins_no}
+        row.ins_no = cheque_no
         label = " · ".join(str(x) for x in (row.name, row.vr_no) if x)
     # A corrected entry is validated afresh: drop any earlier "Rerun all" match for it.
     db.query(CarryForwardMatch).filter(
@@ -57,20 +55,18 @@ def _rebuild(db, actor: Actor, report: ReconciliationReport, day: date, last_edi
                                       last_edit=last_edit, redo_edit=redo_edit)
 
 
-def edit_entry(db, actor: Actor, report_date: str, target: str, row_id: int, cheque_no: str, amount: float) -> dict:
+def edit_entry(db, actor: Actor, report_date: str, target: str, row_id: int, cheque_no: str) -> dict:
     """Correct a typo, re-run the matching and save. The row change and the new report are one
     transaction: if the rebuild fails, nothing is changed."""
     day = parse_report_date(report_date)
     cheque_no = (cheque_no or "").strip()
     if not cheque_no:
         raise HTTPException(status_code=400, detail="The cheque / instrument reference cannot be empty.")
-    if not amount or amount <= 0:
-        raise HTTPException(status_code=400, detail="Enter an amount greater than zero.")
     report = reports.saved_report_or_404(db, day)
-    done = _set_row_values(db, dict(report.upload_ids), target, row_id, cheque_no, amount)
+    done = _set_row_values(db, dict(report.upload_ids), target, row_id, cheque_no)
     last_edit = {
         "target": target, "row_id": row_id, "label": done["label"],
-        "before": done["before"], "after": {"cheque_no": cheque_no, "amount": round(amount, 2)},
+        "before": done["before"], "after": {"cheque_no": cheque_no},
         "at": datetime.now(timezone.utc).isoformat(),
     }
     audit.record(db, actor, "carry.edit", entity_type=f"{target}_row", entity_id=row_id, report_date=day,
@@ -122,7 +118,7 @@ def undo_edit(db, actor: Actor, report_date: str) -> dict:
     last = (report.payload or {}).get("last_edit")
     if not last:
         raise HTTPException(status_code=400, detail="There is no correction to undo.")
-    _set_row_values(db, dict(report.upload_ids), last["target"], last["row_id"], last["before"]["cheque_no"], last["before"]["amount"])
+    _set_row_values(db, dict(report.upload_ids), last["target"], last["row_id"], last["before"]["cheque_no"])
     audit.record(db, actor, "carry.undo", entity_type=f"{last['target']}_row", entity_id=last["row_id"], report_date=day,
                  before=last["after"], after=last["before"])
     return _rebuild(db, actor, report, day, None, last)
@@ -134,7 +130,7 @@ def redo_edit(db, actor: Actor, report_date: str) -> dict:
     redo = (report.payload or {}).get("redo_edit")
     if not redo:
         raise HTTPException(status_code=400, detail="There is no undone correction to redo.")
-    _set_row_values(db, dict(report.upload_ids), redo["target"], redo["row_id"], redo["after"]["cheque_no"], redo["after"]["amount"])
+    _set_row_values(db, dict(report.upload_ids), redo["target"], redo["row_id"], redo["after"]["cheque_no"])
     audit.record(db, actor, "carry.redo", entity_type=f"{redo['target']}_row", entity_id=redo["row_id"], report_date=day,
                  before=redo["before"], after=redo["after"])
     return _rebuild(db, actor, report, day, redo, None)

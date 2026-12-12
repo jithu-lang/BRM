@@ -85,11 +85,20 @@ export function ReportProvider({ children }) {
 
   function resetNotices() { setMessage(''); setError('') }
 
-  function requestDeleteConfirmation(title, message) {
+  function requestConfirmation(title, message, options = {}) {
     return new Promise(resolve => {
       deleteConfirmationResolver.current = resolve
-      setDeleteConfirmation({ title, message })
+      setDeleteConfirmation({
+        title, message,
+        noLabel: options.noLabel || 'No',
+        yesLabel: options.yesLabel || 'Yes',
+        yesClass: options.yesClass || 'primary',
+      })
     })
+  }
+
+  function requestDeleteConfirmation(title, message) {
+    return requestConfirmation(title, message, { yesLabel: 'Yes, delete', yesClass: 'danger' })
   }
 
   function resolveDeleteConfirmation(confirmed) {
@@ -227,11 +236,47 @@ export function ReportProvider({ children }) {
     for (let i = 0; i < files.length; i += 1) {
       if (!okType(files[i])) continue
       patch(i, { status: 'uploading', message: 'Checking format…' })
-      const form = new FormData()
-      form.append('report_date', uploadDay)
-      if (role) form.append('role', role)
-      form.append('file', files[i])
       try {
+        const previewForm = new FormData()
+        previewForm.append('report_date', uploadDay)
+        if (role) previewForm.append('role', role)
+        previewForm.append('file', files[i])
+        const previewResponse = await apiFetch(`${API_BASE}/api/bank-reconciliation/upload-preview`, {
+          method: 'POST', body: previewForm, cache: 'no-store',
+        })
+        const { rawText: previewText, data: preview } = await parseResponse(previewResponse)
+        if (!previewResponse.ok) throw new Error(describeError(preview, previewText, previewResponse.status))
+
+        let excludedDates = []
+        if ((preview.cash_only_dates || []).length) {
+          const cashOnly = preview.cash_only_dates
+          const dateDetails = cashOnly.map(item => {
+            const modeSummary = Object.entries(item.mode_counts || {})
+              .map(([mode, count]) => `${mode === '(blank)' ? 'blank collection mode' : mode} (${count})`)
+              .join(', ')
+            return `• ${formatDay(item.date, false)}: ${item.total_rows} ${item.total_rows === 1 ? 'record' : 'records'} — ${modeSummary}`
+          }).join('\n')
+          const confirmed = await requestConfirmation('No Cheque-mode entries on some dates',
+            `Some dates have no Cheque-mode entries:\n${dateDetails}\n\nUpload them anyway?`,
+            { yesLabel: 'Upload anyway', noLabel: 'Skip dates' },
+          )
+          if (!confirmed) excludedDates = cashOnly.map(item => item.date)
+        }
+
+        const skippedRows = (preview.cash_only_dates || [])
+          .filter(item => excludedDates.includes(item.date))
+          .reduce((total, item) => total + Number(item.total_rows || 0), 0)
+        const remainingCollectionRows = Number(preview.collection_row_count || 0) - skippedRows
+        if (excludedDates.length && remainingCollectionRows <= 0 && Number(preview.other_document_count || 0) <= 0) {
+          patch(i, { status: 'ok', message: `Skipped collection records for ${excludedDates.map(day => formatDay(day, false)).join(', ')} as requested; nothing else in this file needed uploading.` })
+          continue
+        }
+
+        const form = new FormData()
+        form.append('report_date', uploadDay)
+        if (role) form.append('role', role)
+        if (excludedDates.length) form.append('exclude_dates', excludedDates.join(','))
+        form.append('file', files[i])
         let response
         let parsed
         for (let attempt = 0; attempt <= UPLOAD_MAX_RETRIES; attempt += 1) {
@@ -257,7 +302,7 @@ export function ReportProvider({ children }) {
           patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` })
           await wait(delay)
         }
-        const { rawText, data } = parsed
+        const { data } = parsed
         if (!data.upload_id || !data.role) throw new Error('Upload response did not contain upload_id / role.')
         ;(data.report_dates || [data.report_date || uploadDay]).forEach(day => validIso(day) && reportDays.add(day))
         stored += 1
@@ -287,7 +332,9 @@ export function ReportProvider({ children }) {
           upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label, source_role: up.source_role,
         }]))
         if (dateRef.current === day) setUploadedFiles(byRole)
-        if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) await runReconcile('reconcile-four-files', false, byRole, day)
+        if (FILE_ROLES.some(role => byRole[role.key]?.upload_id)) {
+          await runReconcile(can.reconcile ? 'reconcile-four-files' : 'rerun-carry-forward', !can.reconcile, byRole, day)
+        }
       } catch { /* can retry reconciliation from the saved date */ }
     }
     setUploading(false)
@@ -372,26 +419,35 @@ export function ReportProvider({ children }) {
   // Build the report automatically whenever a date has stored files but no valid report
   // (first upload, a file added or deleted later, or an interrupted upload session).
   useEffect(() => {
-    if (!can.edit || restoring || uploading || busy || uploadedCount === 0 || (result && !reportStale)) return
+    if (!can.reconcile || restoring || uploading || busy || uploadedCount === 0 || (result && !reportStale)) return
     const uploadIds = FILE_ROLES.map(role => uploadedFiles[role.key]?.upload_id || '').join('|')
     const key = `${reportDate}:${uploadIds}`
     if (autoRunKey.current === key) return
     autoRunKey.current = key
     runReconcile('reconcile-four-files', false, uploadedFiles, reportDate)
-  }, [can.edit, reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
+  }, [can.reconcile, reportDate, restoring, uploading, busy, uploadedCount, uploadedFiles, result, reportStale])
 
-  async function saveEdit(target, chequeNo, amount) {
+  async function saveEdit(target, chequeNo) {
     const day = reportDate
     setEditSaving(true); setEditError('')
     try {
-      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/edit`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-        body: JSON.stringify({ report_date: day, target: target.target, row_id: target.row_id, cheque_no: chequeNo, amount }),
-      })
+      const isCarryReference = ['collection', 'cigarette'].includes(target.target)
+      const response = isCarryReference
+        ? await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/edit`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify({ report_date: day, target: target.target, row_id: target.row_id, cheque_no: chequeNo }),
+        })
+        : await apiFetch(`${API_BASE}/api/bank-reconciliation/rows/${target.role}/${target.row_id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+          body: JSON.stringify({ report_date: day, field: target.field, value: chequeNo }),
+        })
       const { rawText, data } = await parseResponse(response)
       if (!response.ok) throw new Error(describeError(data, rawText, response.status))
       setEditing(null)
-      if (dateRef.current === day) { setResult(data); setReconciledAt(new Date().toISOString()) }
+      if (dateRef.current === day) {
+        if (isCarryReference) { setResult(data); setReconciledAt(new Date().toISOString()) }
+        else await loadDate(day)
+      }
       await loadAllCarry(true)
       if (dateRef.current !== day) return
       const stillThere = (data.collection_details?.rows || []).some(r => r.id === target.row_id && isUnmatched(r))
@@ -403,9 +459,9 @@ export function ReportProvider({ children }) {
     }
   }
 
-  async function deleteEntry(target) {
+  async function deleteEntry(target, row = null) {
     if (!target || busy || uploading || deletingEntry) return
-    const receipt = target.target === 'cigarette'
+    const receipt = target.target === 'cigarette' || String(target.role || '').includes('receipt')
     const label = receipt ? 'receipt register entry' : 'food collection entry'
     if (!await requestDeleteConfirmation(
       'Delete this entry?',
@@ -413,16 +469,16 @@ export function ReportProvider({ children }) {
     )) return
     setDeletingEntry(true); resetNotices()
     try {
-      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/delete`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
-        body: JSON.stringify({ report_date: reportDate, target: target.target, row_id: target.row_id }),
+      const day = row?.report_date || reportDate
+      const role = target.role || (target.target === 'cigarette' ? 'cig_receipt_sheet' : 'collection_sheet')
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/rows/${role}/${target.row_id}?report_date=${encodeURIComponent(day)}`, {
+        method: 'DELETE', cache: 'no-store',
       })
       const { rawText, data } = await parseResponse(response)
       if (!response.ok) throw new Error(describeError(data, rawText, response.status))
-      if (dateRef.current !== reportDate) return
-      setResult(data); setReconciledAt(new Date().toISOString())
+      if (dateRef.current === day) await loadDate(day)
       await loadAllCarry(true)
-      setMessage(`${receipt ? 'Receipt' : 'Food collection'} entry deleted and report updated.`)
+      setMessage(`${receipt ? 'Receipt' : 'Source'} entry deleted and report updated.`)
     } catch (err) {
       setError(err?.message || 'Could not delete the entry.')
     } finally {
@@ -503,12 +559,22 @@ export function ReportProvider({ children }) {
     ? (locationHasDocument('collection_sheet') ? storedRows.filter(rowIsInLocation) : [])
     : storedRows
   const bankRows = bankAvailableAtLocation ? storedBankRows : []
+  const withCollectionSource = item => {
+    if (item.source_row_id != null || item.row_id != null) return item
+    const doc = String(item.document_number ?? '').trim().toLowerCase()
+    const customer = String(item.customer_code ?? item.customer_name ?? '').trim().toLowerCase()
+    const source = rows.find(row =>
+      String(row.document_number ?? '').trim().toLowerCase() === doc &&
+      String(row.customer_code ?? row.customer_name ?? '').trim().toLowerCase() === customer
+    )
+    return source ? { ...item, source_role: 'collection_sheet', source_row_id: source.id } : item
+  }
   const partialRows = selectedLocation
-    ? (locationHasDocument('collection_sheet') ? (storedDetails?.partially_paid || []).filter(rowIsInLocation) : [])
-    : (Array.isArray(storedDetails?.partially_paid) ? storedDetails.partially_paid : [])
+    ? (locationHasDocument('collection_sheet') ? (storedDetails?.partially_paid || []).filter(rowIsInLocation).map(withCollectionSource) : [])
+    : (Array.isArray(storedDetails?.partially_paid) ? storedDetails.partially_paid.map(withCollectionSource) : [])
   const excessRows = selectedLocation
-    ? (locationHasDocument('collection_sheet') ? (storedDetails?.excess || []).filter(rowIsInLocation) : [])
-    : (Array.isArray(storedDetails?.excess) ? storedDetails.excess : [])
+    ? (locationHasDocument('collection_sheet') ? (storedDetails?.excess || []).filter(rowIsInLocation).map(withCollectionSource) : [])
+    : (Array.isArray(storedDetails?.excess) ? storedDetails.excess.map(withCollectionSource) : [])
   const rawCigEntries = Array.isArray(result?.cigarette_details?.entries) ? result.cigarette_details.entries : []
   const cigEntries = selectedLocation
     ? (locationHasDocument('cig_receipt_sheet') ? rawCigEntries.filter(rowIsInLocation) : [])
@@ -697,6 +763,7 @@ export function ReportProvider({ children }) {
     changeDate,
     parseResponse,
     processFiles,
+    requestConfirmation,
     deleteUpload,
     runReconcile,
     saveEdit,
@@ -749,10 +816,10 @@ export function ReportProvider({ children }) {
         }}>
           <section className="modal delete-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message">
             <h3 id="delete-confirm-title">{deleteConfirmation.title}</h3>
-            <p id="delete-confirm-message">{deleteConfirmation.message}</p>
+            <p id="delete-confirm-message" style={{ whiteSpace: 'pre-line' }}>{deleteConfirmation.message}</p>
             <div className="modal-actions">
-              <button type="button" className="secondary" onClick={() => resolveDeleteConfirmation(false)}>No</button>
-              <button type="button" className="danger" onClick={() => resolveDeleteConfirmation(true)}>Yes, delete</button>
+              <button type="button" className="secondary" onClick={() => resolveDeleteConfirmation(false)}>{deleteConfirmation.noLabel}</button>
+              <button type="button" className={deleteConfirmation.yesClass} onClick={() => resolveDeleteConfirmation(true)}>{deleteConfirmation.yesLabel}</button>
             </div>
           </section>
         </div>

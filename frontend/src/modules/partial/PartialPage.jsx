@@ -6,6 +6,8 @@ import { billCell, billText, outletCell, outletText, salesmanCell, salesmanText 
 import { formatAmount, formatPlain, safeNumber } from '../../lib/format'
 import { refsCell, refsText } from '../../components/refs'
 import { useReport } from '../../app/ReportProvider'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
+import { useAuth } from '../../auth/AuthProvider'
 
 const PARTIAL_COLUMNS = [
   { key: 'outlet', label: 'Outlet', text: outletText, render: outletCell },
@@ -26,8 +28,12 @@ const PARTIAL_COLUMNS = [
 ]
 
 export default function PartialPage() {
+  const { can } = useAuth()
   const {
     partialShown,
+    deleteEntry,
+    deletingEntry,
+    setEditing,
   } = useReport()
   return (
     <>
@@ -43,7 +49,7 @@ export default function PartialPage() {
           ['Balance due', formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.balance), 0))],
         ]} />
         <DataTable
-          columns={PARTIAL_COLUMNS} rows={partialShown} csvName="partially_paid.csv"
+          columns={[...PARTIAL_COLUMNS, ...(can.admin ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={partialShown} csvName="partially_paid.csv"
           placeholder="Search outlet, salesman, bill, BRT…"
           emptyText="No partially paid bills." minWidth={1100}
         />

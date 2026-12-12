@@ -5,12 +5,13 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-Role = Literal["viewer", "accountant", "admin"]
+Role = Literal["salesperson", "manager", "admin"]
 
 
 class LoginIn(BaseModel):
     username: str = Field(..., min_length=1, max_length=80)
     password: str = Field(..., min_length=1, max_length=200)
+    role: Role
 
 
 class UserOut(BaseModel):
@@ -44,7 +45,7 @@ class UserCreateIn(BaseModel):
     username: str = Field(..., min_length=3, max_length=80, pattern=r"^[A-Za-z0-9._@-]+$")
     full_name: Optional[str] = Field(None, max_length=200)
     password: str = Field(..., min_length=10, max_length=200)
-    role: Role = "viewer"
+    role: Role = "salesperson"
 
 
 class UserUpdateIn(BaseModel):
