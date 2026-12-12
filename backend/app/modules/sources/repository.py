@@ -47,6 +47,17 @@ def rows_for_report_date(db, role: str, upload_id: str, day: date) -> list:
     return query.order_by(model.id).all()
 
 
+def count_for_report_date(db, role: str, upload_id: str, day: date) -> int:
+    """len(rows_for_report_date(...)) as one COUNT query, without loading the rows."""
+    model = ROLE_MODELS[role]
+    day_expr = _date_expression(model, role)
+    has_dates = db.query(model.id).filter(model.upload_id == upload_id, day_expr.isnot(None)).first() is not None
+    query = db.query(func.count(model.id)).filter(model.upload_id == upload_id)
+    if has_dates:
+        query = query.filter(or_(day_expr == day, day_expr.is_(None)))
+    return int(query.scalar() or 0)
+
+
 def business_dates(db, role: str, upload_id: str) -> set[date]:
     """Distinct business dates found in an upload's rows."""
     model = ROLE_MODELS[role]

@@ -1,42 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react'
-import DropZone from '../../components/DropZone'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ACCOUNT_FILE_ROLES, FILE_ROLES } from '../../app/constants'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
-import { API_BASE, apiFetch } from '../../api/client'
+import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/client'
 import { formatDay } from '../../lib/dates'
-import { isUnmatched } from '../../lib/format'
 import UploadTracker from './UploadTracker'
 
-// Uses the same unique-document matching approach as the collection dashboard.
+// Upload Files page: the upload tracker (also the upload area) and the uploaded files of every date.
+// The list loads in ONE request (/uploads/history) with the matched counts worked out on the server;
+// it used to call /state once per report date, which loaded every full report and hit the rate limit.
 
-function getMatchedCounts(report) {
-  const rows = report?.collection_details?.rows || []
-  const documents = new Map()
+const itemKey = (uploadId, date) => `${uploadId}|${String(date).slice(0, 10)}`
 
-  rows.forEach((row, index) => {
-    const number = String(row.document_number ?? '').trim().toLowerCase()
-    const customer = String(row.customer_code ?? row.customer_name ?? '').trim().toLowerCase()
-    const key = number ? `${customer}::${number}` : `entry:${row.id ?? index}`
-
-    const unmatched = row._cig
-      ? (!row._cig.bank_matched && !row._cig.pending)
-      : isUnmatched(row)
-
-    const doc = documents.get(key) || { bad: false }
-    if (unmatched) doc.bad = true
-    documents.set(key, doc)
-  })
-
-  const total = documents.size
-  if (!total) return null
-
-  const matched = [...documents.values()].filter(doc => !doc.bad).length
-
-  return { matched, total }
+function saveBlob(blob, name) {
+  const objectUrl = window.URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000)
 }
-
-
 
 function getDateDay(date) {
   const value = String(date || '').slice(0, 10)
@@ -201,6 +186,37 @@ function HistoryPreviewDialog({
   )
 }
 
+
+// Confirmation shown INSIDE the list container (over the list it belongs to), for the row delete
+// button and for "Delete selected" in the toolbar.
+function InPanelConfirm({ confirm, onAnswer }) {
+  const noRef = useRef(null)
+  useEffect(() => {
+    noRef.current?.focus()
+    const onKeyDown = event => { if (event.key === 'Escape') onAnswer(false) }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onAnswer])
+  return (
+    <div className="history-confirm-layer" onMouseDown={event => { if (event.target === event.currentTarget) onAnswer(false) }}>
+      <div className="history-confirm" role="alertdialog" aria-modal="true" aria-labelledby="history-confirm-title" aria-describedby="history-confirm-text">
+        <h4 id="history-confirm-title">{confirm.title}</h4>
+        <p id="history-confirm-text">{confirm.message}</p>
+        {confirm.items.length > 1 && (
+          <ul className="history-confirm-list">
+            {confirm.items.slice(0, 6).map(item => <li key={item.key}>{formatDay(item.date, false)} · {item.label}</li>)}
+            {confirm.items.length > 6 && <li>…and {confirm.items.length - 6} more</li>}
+          </ul>
+        )}
+        <div className="history-confirm-actions">
+          <button type="button" className="secondary" ref={noRef} onClick={() => onAnswer(false)}>No</button>
+          <button type="button" className="danger" onClick={() => onAnswer(true)}>Yes, delete</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function HistoryTable({
   title,
   roles,
@@ -209,7 +225,8 @@ function HistoryTable({
   selectedDate,
   onView,
   onDownload,
-  onDelete,
+  onDownloadMany,
+  onDeleteMany,
   viewingKey,
   downloadingKey,
   deletingUpload,
@@ -217,138 +234,157 @@ function HistoryTable({
   uploading,
   busy,
 }) {
-    const scrollContainerRef = useRef(null)
+  const scrollContainerRef = useRef(null)
+  const [selected, setSelected] = useState(() => new Set())
+  const [confirm, setConfirm] = useState(null)
 
-    
-    useEffect(() => {
-      if (loading) return
+  // One line per (date, document) that has a stored upload.
+  const items = useMemo(() => history.flatMap(item => roles.map(role => {
+    const file = item.uploads?.[role.key]
+    if (!file?.upload_id) return null
+    return {
+      key: itemKey(file.upload_id, item.date), date: item.date, role, file,
+      label: `${getDateDay(item.date)} ${role.label}`,
+      originalName: file.file_name || file.filename || role.label,
+      matchedCounts: item.matchedCounts,
+    }
+  }).filter(Boolean)), [history, roles])
 
-      const frameId = window.requestAnimationFrame(() => {
-        const container = scrollContainerRef.current
-        if (!container) return
+  // Forget selections whose line is gone (deleted, or hidden by the date filter).
+  useEffect(() => {
+    setSelected(prev => {
+      const present = new Set(items.map(item => item.key))
+      const next = new Set([...prev].filter(key => present.has(key)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [items])
 
-        const selectedRow = container.querySelector('tr.history-date-selected')
-        if (!selectedRow) return
+  useEffect(() => {
+    if (loading) return undefined
+    const frameId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current
+      const selectedRow = container?.querySelector('tr.history-date-selected')
+      if (!container || !selectedRow) return
+      const containerRect = container.getBoundingClientRect()
+      const rowRect = selectedRow.getBoundingClientRect()
+      const targetTop = container.scrollTop + rowRect.top - containerRect.top - (container.clientHeight - rowRect.height) / 2
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+    })
+    return () => window.cancelAnimationFrame(frameId)
+  }, [selectedDate, history, loading])
 
-        const containerRect = container.getBoundingClientRect()
-        const rowRect = selectedRow.getBoundingClientRect()
+  const chosen = items.filter(item => selected.has(item.key))
+  const allChosen = items.length > 0 && chosen.length === items.length
+  const working = Boolean(deletingUpload) || Boolean(downloadingKey) || uploading || busy
+  const toggle = key => setSelected(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+  const toggleAll = () => setSelected(allChosen ? new Set() : new Set(items.map(item => item.key)))
 
-        const targetTop =
-          container.scrollTop +
-          rowRect.top -
-          containerRect.top -
-          (container.clientHeight - rowRect.height) / 2
+  function askDelete(list) {
+    if (!list.length) return
+    setConfirm({
+      items: list,
+      title: list.length === 1 ? 'Delete uploaded records?' : `Delete ${list.length} uploaded files?`,
+      message: list.length === 1
+        ? `Delete the ${list[0].role.label} records for ${formatDay(list[0].date, false)}? Saved reconciliations of that date are cleared.`
+        : `Delete the records of the ${list.length} selected files for their dates? Saved reconciliations of those dates are cleared.`,
+    })
+  }
 
-        container.scrollTo({
-          top: Math.max(0, targetTop),
-          behavior: 'smooth',
-        })
-      })
-
-      return () => window.cancelAnimationFrame(frameId)
-    }, [selectedDate, history, loading])
+  async function answer(yes) {
+    const list = confirm?.items || []
+    setConfirm(null)
+    if (!yes || !list.length) return
+    const done = await onDeleteMany(list)
+    if (done) setSelected(prev => new Set([...prev].filter(key => !list.some(item => item.key === key))))
+  }
 
   return (
     <section className="upload-history-panel">
-      <h3>{title}</h3>
+      <div className="history-panel-head">
+        <h3>{title}</h3>
+        {items.length > 0 && (
+          <div className="history-toolbar" aria-label={`${title}: selected files`}>
+            <span className="history-selected-count">{chosen.length ? `${chosen.length} selected` : `${items.length} files`}</span>
+            <button type="button" className="history-tool-button" disabled={!chosen.length || working}
+              onClick={() => onDownloadMany(chosen)} title="Download the selected files (one .zip)">
+              <HistoryActionIcon name="download" /> {downloadingKey === 'bulk' ? 'Preparing…' : 'Download'}
+            </button>
+            {canDelete && (
+              <button type="button" className="history-tool-button danger-tool" disabled={!chosen.length || working || Boolean(viewingKey)}
+                onClick={() => askDelete(chosen)} title="Delete the selected files' records for their dates">
+                <HistoryActionIcon name="delete" /> {deletingUpload === 'bulk' ? 'Deleting…' : 'Delete'}
+              </button>
+            )}
+            {chosen.length > 0 && <button type="button" className="history-clear-selection" onClick={() => setSelected(new Set())}>Clear</button>}
+          </div>
+        )}
+      </div>
 
-      {loading ? (
-        <p className="helper">Loading uploaded files…</p>
-      ) : history.length === 0 ? (
-        <p className="helper">No uploaded files found.</p>
-      ) : (
-        <div className="upload-history-scroll"
-             ref={scrollContainerRef}
-        >
-          <table className="upload-history-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>File</th>
-                <th>Matched</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {history.flatMap(item =>
-                roles.map(role => {
-                  const file = item.uploads?.[role.key]
-                  if (!file) return null
-
-                  const originalName =
-                    file.file_name ||
-                    file.filename ||
-                    role.label
-
-                  const displayName =
-                    `${getDateDay(item.date)} ${role.label}`
-                  const actionKey = `${file.upload_id}-${item.date}`
-
+      <div className="history-list-container">
+        {loading ? (
+          <p className="helper">Loading uploaded files…</p>
+        ) : items.length === 0 ? (
+          <p className="helper">No uploaded files found.</p>
+        ) : (
+          <div className="upload-history-scroll" ref={scrollContainerRef}>
+            <table className="upload-history-table">
+              <thead>
+                <tr>
+                  <th className="history-check">
+                    <input type="checkbox" checked={allChosen} aria-label={`Select all ${title} files`}
+                      ref={el => { if (el) el.indeterminate = chosen.length > 0 && !allChosen }}
+                      onChange={toggleAll} />
+                  </th>
+                  <th>Date</th>
+                  <th>File</th>
+                  <th>Matched</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map(item => {
+                  const { file, role, date } = item
+                  const actionKey = `${file.upload_id}-${date}`
+                  const isSelectedDate = String(date).slice(0, 10) === String(selectedDate || '').slice(0, 10)
                   return (
-                    <tr
-                      key={`${item.date}-${role.key}`}
-                      className={
-                        String(item.date).slice(0, 10) === String(selectedDate || '').slice(0, 10)
-                          ? 'history-date-selected'
-                          : ''
-                      }
-                    >
-                      <td className="history-date">
-                        {formatDay(item.date, false)}
+                    <tr key={item.key} className={[isSelectedDate ? 'history-date-selected' : '', selected.has(item.key) ? 'history-row-checked' : ''].join(' ').trim()}>
+                      <td className="history-check">
+                        <input type="checkbox" checked={selected.has(item.key)} onChange={() => toggle(item.key)}
+                          aria-label={`Select ${item.label} for ${formatDay(date, false)}`} />
                       </td>
-
+                      <td className="history-date">{formatDay(date, false)}</td>
                       <td>
                         <div className="history-file">
-                          <button
-                            type="button"
-                            className="history-file-name"
-                            onClick={() => onView(file, item.date, role)}
-                            disabled={!file.upload_id || Boolean(viewingKey) || Boolean(deletingUpload)}
-                            title="Click to view uploaded records"
-                          >
-                            {displayName}
+                          <button type="button" className="history-file-name" onClick={() => onView(file, date, role)}
+                            disabled={Boolean(viewingKey) || Boolean(deletingUpload)} title="Click to view uploaded records">
+                            {item.label}
                           </button>
-                          <small>
-                            Original upload: {originalName}
-                          </small>
+                          <small>Original upload: {item.originalName}</small>
                         </div>
                       </td>
-
                       <td>
-                        {!item.matchedCounts ? (
-                          <span className="history-pending">
-                            Not reconciled
-                          </span>
-                        ) : (
-                          <span className="history-percentage">
-                            {item.matchedCounts.matched} / {item.matchedCounts.total}
-                          </span>
-                        )}
+                        {!item.matchedCounts
+                          ? <span className="history-pending">Not reconciled</span>
+                          : <span className="history-percentage">{item.matchedCounts.matched} / {item.matchedCounts.total}</span>}
                       </td>
-
                       <td>
                         <div className="history-actions">
-                          
-                          <button
-                            type="button"
-                            className="history-icon-button"
+                          <button type="button" className="history-icon-button"
                             title={downloadingKey === actionKey ? 'Preparing download…' : 'Download Excel'}
-                            aria-label={`Download ${displayName}`}
-                            onClick={() => onDownload(file, item.date, role)}
-                            disabled={!file.upload_id || Boolean(downloadingKey) || Boolean(deletingUpload)}
-                          >
+                            aria-label={`Download ${item.label}`} onClick={() => onDownload(file, date, role)}
+                            disabled={Boolean(downloadingKey) || Boolean(deletingUpload)}>
                             <HistoryActionIcon name="download" />
                           </button>
                           {canDelete && (
-                            <button
-                              type="button"
-                              className="history-icon-button history-delete-icon"
+                            <button type="button" className="history-icon-button history-delete-icon"
                               title={deletingUpload === file.upload_id ? 'Deleting…' : 'Delete records for this date'}
-                              aria-label={`Delete ${displayName} for ${formatDay(item.date, false)}`}
-                              onClick={() => onDelete(file, item.date)}
-                              disabled={!file.upload_id || Boolean(deletingUpload) || Boolean(viewingKey) || Boolean(downloadingKey) || uploading || busy}
-                            >
+                              aria-label={`Delete ${item.label} for ${formatDay(date, false)}`}
+                              onClick={() => askDelete([item])}
+                              disabled={working || Boolean(viewingKey)}>
                               <HistoryActionIcon name="delete" />
                             </button>
                           )}
@@ -356,52 +392,42 @@ function HistoryTable({
                       </td>
                     </tr>
                   )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {confirm && <InPanelConfirm confirm={confirm} onAnswer={answer} />}
+      </div>
     </section>
   )
 }
-
 
 export default function UploadPage() {
   const { can } = useAuth()
   const historySectionRef = useRef(null)
   const {
-    dates,
     reportDate,
     changeDate,
-    uploadLog,
-    uploadedFiles,
     uploading,
     deletingUpload,
-    reconciling,
-    result,
-    uploadedCount,
-    allFilesUploaded,
     busy,
-    reportStale,
-    processFiles,
-    deleteUpload,
-    runReconcile,
     refreshDates,
+    deleteUploads,
+    dataVersion,
   } = useReport()
-  function handleTrackerDateChange(date) {
-  changeDate(date)
 
-  setTimeout(() => {
-    historySectionRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    })
-  }, 150)
-}
+  function handleTrackerDateChange(date) {
+    changeDate(date)
+    setTimeout(() => {
+      historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 150)
+  }
 
   const [history, setHistory] = useState([])
   const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState('')
+  const [reloadTick, setReloadTick] = useState(0)
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [preview, setPreview] = useState(null)
@@ -411,79 +437,41 @@ export default function UploadPage() {
   const [downloadingKey, setDownloadingKey] = useState('')
   const [historyActionError, setHistoryActionError] = useState('')
 
+  // One request for every date (reloads after uploads, deletes and reconciles via dataVersion).
   useEffect(() => {
-    let cancelled = false
-
-    async function loadHistory() {
-      setHistoryLoading(true)
-
-      try {
-        const days = [...new Set(
-          (dates || [])
-            .map(item => typeof item === 'string' ? item : item?.date || item?.report_date)
-            .filter(Boolean)
-        )].sort((a, b) => b.localeCompare(a))
-
-        const records = await Promise.all(
-          days.map(async date => {
-            const response = await apiFetch(
-              `${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(date)}`,
-              { cache: 'no-store' }
-            )
-
-            if (!response.ok) return null
-
-            const data = await response.json()
-            const report = data.report || null
-
-            return {
-              date,
-              uploads: data.uploads || {},
-              matchedCounts: report ? getMatchedCounts(report) : null,
-            }
-          })
-        )
-
-        if (!cancelled) setHistory(records.filter(Boolean))
-      } catch (error) {
-        console.error('Could not load uploaded-file history:', error)
-        if (!cancelled) setHistory([])
-      } finally {
-        if (!cancelled) setHistoryLoading(false)
-      }
-    }
-
-    loadHistory()
-
-    return () => {
-      cancelled = true
-    }
-  }, [dates])
+    const controller = new window.AbortController()
+    setHistoryLoading(true)
+    setHistoryError('')
+    apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/history`, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        const { rawText, data } = await parseResponse(response)
+        if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+        setHistory((data.dates || []).map(item => ({ date: item.date, uploads: item.uploads || {}, matchedCounts: item.matched_counts || null })))
+      })
+      .catch(error => {
+        if (error?.name === 'AbortError') return
+        setHistoryError(error?.message || 'Could not load the uploaded files.')
+      })
+      .finally(() => { if (!controller.signal.aborted) setHistoryLoading(false) })
+    return () => controller.abort()
+  }, [dataVersion, reloadTick])
 
   async function handleViewHistoryFile(file, date, role) {
     const actionKey = `${file.upload_id}-${date}`
     setViewingKey(actionKey)
     setPreviewError('')
     setPreview({
-      upload_id: file.upload_id,
-      date,
-      file_name: file.file_name || file.filename || role.label,
-      role_label: role.label,
-      columns: [],
-      rows: [],
-      row_count: 0,
+      upload_id: file.upload_id, date, file_name: file.file_name || file.filename || role.label,
+      role_label: role.label, columns: [], rows: [], row_count: 0,
     })
     setPreviewLoading(true)
-
     try {
       const response = await apiFetch(
         `${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(file.upload_id)}/rows?date=${encodeURIComponent(date)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store' },
       )
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        throw new Error(data.detail || 'Could not load the uploaded records.')
-      }
+      if (!response.ok) throw new Error(data.detail || 'Could not load the uploaded records.')
       setPreview({ ...data, role_label: role.label })
     } catch (error) {
       setPreviewError(error.message || 'Could not load the uploaded records.')
@@ -497,32 +485,49 @@ export default function UploadPage() {
     const actionKey = `${file.upload_id}-${date}`
     setDownloadingKey(actionKey)
     setHistoryActionError('')
-
     try {
       const response = await apiFetch(
         `${API_BASE}/api/bank-reconciliation/uploads/${encodeURIComponent(file.upload_id)}/download?date=${encodeURIComponent(date)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store' },
       )
       if (!response.ok) {
         const data = await response.json().catch(() => ({}))
         throw new Error(data.detail || 'Could not download the uploaded records.')
       }
-
-      const blob = await response.blob()
-      const objectUrl = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
       const safeRole = role.label.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
-      link.href = objectUrl
-      link.download = `${String(date).slice(0, 10)}_${safeRole}.xlsx`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000)
+      saveBlob(await response.blob(), `${String(date).slice(0, 10)}_${safeRole}.xlsx`)
     } catch (error) {
       setHistoryActionError(error.message || 'Could not download the uploaded records.')
     } finally {
       setDownloadingKey('')
     }
+  }
+
+  // Several selected files: one .zip with an Excel file per (file, date). One file: a plain .xlsx.
+  async function handleDownloadMany(list) {
+    if (list.length === 1) { await handleDownloadHistoryFile(list[0].file, list[0].date, list[0].role); return }
+    setDownloadingKey('bulk')
+    setHistoryActionError('')
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/bulk-download`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ items: list.map(item => ({ upload_id: item.file.upload_id, date: String(item.date).slice(0, 10) })) }),
+      })
+      if (!response.ok) {
+        const { rawText, data } = await parseResponse(response)
+        throw new Error(describeError(data, rawText, response.status))
+      }
+      saveBlob(await response.blob(), `uploaded_records_${list.length}_files.zip`)
+    } catch (error) {
+      setHistoryActionError(error.message || 'Could not download the selected files.')
+    } finally {
+      setDownloadingKey('')
+    }
+  }
+
+  async function handleDeleteMany(list) {
+    const result = await deleteUploads(list.map(item => ({ upload_id: item.file.upload_id, date: String(item.date).slice(0, 10) })))
+    return Boolean(result)
   }
 
   // Apply one shared date range to both uploaded-file history panels.
@@ -536,101 +541,44 @@ export default function UploadPage() {
   const showingDateCount = new Set(filteredHistory.map(item => String(item.date || '').slice(0, 10))).size
   const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate)
 
-  const collectionRoles = FILE_ROLES.filter(
-    role => ['collection_sheet', 'cig_receipt_sheet'].includes(role.key)
-  )
-
-  const bankRoles = [
+  const collectionRoles = useMemo(() => [
+    ...FILE_ROLES.filter(role => ['collection_sheet', 'cig_receipt_sheet'].includes(role.key)),
+    ...ACCOUNT_FILE_ROLES.filter(role => ['tmb_receipt', 'hdfc_receipt'].includes(role.key)),
+  ], [])
+  const bankRoles = useMemo(() => [
     ...FILE_ROLES.filter(role => role.key === 'challan_statement'),
     ...ACCOUNT_FILE_ROLES.filter(role => ['tmb_bank_statement', 'hdfc_bank_statement'].includes(role.key)),
-  ]
-  const waitingFor = FILE_ROLES.filter(role => role.key !== 'bank_statement' && !uploadedFiles[role.key])
-    .map(role => role.label)
-  if (!uploadedFiles.bank_statement) waitingFor.unshift('TMB or HDFC Bank Statement')
+  ], [])
+
+  const tableProps = {
+    history: invalidDateRange ? [] : filteredHistory,
+    loading: historyLoading,
+    selectedDate: reportDate,
+    onView: handleViewHistoryFile,
+    onDownload: handleDownloadHistoryFile,
+    onDownloadMany: handleDownloadMany,
+    onDeleteMany: handleDeleteMany,
+    viewingKey,
+    downloadingKey,
+    deletingUpload,
+    canDelete: can.edit,
+    uploading,
+    busy,
+  }
 
   return (
     <>
       <UploadTracker onDateSelect={handleTrackerDateChange} />
-      <section className="panel">
-        <div className="section-heading">
-          <div>
-            <h2>Upload reconciliation files</h2>
-            <p className="helper">
-              Drop the source files in any order. The app reads transaction dates
-              from each file, groups entries under those report dates, and shows
-              each file under its own category straight away. Matching with the
-              other files fills in as they are uploaded. One file may hold several
-              documents across tabs or repeated header sections; all recognized
-              records are imported under their own category.
-            </p>
-          </div>
-          <span className={`completion-pill ${allFilesUploaded ? 'complete' : ''}`}>
-            {uploadedCount} of 4
-          </span>
-        </div>
 
-        {can.edit ? (
-          <DropZone
-            disabled={uploading || busy}
-            busyText={uploading ? 'Uploading and checking files…' : 'Reconciling…'}
-            onFiles={files => processFiles(files)}
-          />
-        ) : (
-          <div className="notice warn">
-            Your role can view reports but not upload files.
-          </div>
-        )}
-
-        {uploadLog.length > 0 && (
-          <ul className="upload-log" aria-live="polite">
-            {uploadLog.map(item => (
-              <li key={item.id} className={`log-${item.status}`}>
-                <span className="log-icon">
-                  {item.status === 'ok' ? '✓' : item.status === 'error' ? '✕' : '…'}
-                </span>
-                <span className="log-name">{item.name}</span>
-                <span className="log-message">{item.message}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {reconciling && (
-          <p className="helper" style={{ marginBottom: 0 }}>
-            Reconciling the uploaded files…
-          </p>
-        )}
-
-        {can.reconcile && uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
-          <button
-            type="button"
-            className="primary"
-            onClick={() => runReconcile('reconcile-four-files', false)}
-          >
-            Reconcile this date
-          </button>
-        )}
-
-        {!allFilesUploaded && uploadedCount > 0 && !uploading && (
-          <p className="helper" style={{ marginBottom: 0 }}>
-            Not uploaded yet (matches that need them show as Pending):{' '}
-            {waitingFor.join(', ')}.
-          </p>
-        )}
-      </section>
-
-      <section
-        ref={historySectionRef}
-        className="panel uploaded-history-section"
-      >
+      <section ref={historySectionRef} className="panel uploaded-history-section">
         <div className="section-heading">
           <div>
             <h2>Uploaded files by date</h2>
             <p className="helper">
-              View the uploaded files and matched entry counts for every report date.
+              View the uploaded files and matched entry counts for every report date. Tick files to download or delete several at once.
             </p>
           </div>
-          <button type="button" className="secondary history-refresh" onClick={refreshDates}>
+          <button type="button" className="secondary history-refresh" onClick={() => { refreshDates(); setReloadTick(t => t + 1) }}>
             Refresh
           </button>
         </div>
@@ -639,78 +587,26 @@ export default function UploadPage() {
           <strong className="upload-history-filter-title">Filter reports by date</strong>
           <label className="upload-history-date-field">
             <span>From</span>
-            <input
-              type="date"
-              value={fromDate}
-              max={toDate || undefined}
-              onChange={event => setFromDate(event.target.value)}
-            />
+            <input type="date" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} />
           </label>
           <label className="upload-history-date-field">
             <span>To</span>
-            <input
-              type="date"
-              value={toDate}
-              min={fromDate || undefined}
-              onChange={event => setToDate(event.target.value)}
-            />
+            <input type="date" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} />
           </label>
-          <button
-            type="button"
-            className="upload-history-clear"
-            onClick={() => {
-              setFromDate('')
-              setToDate('')
-            }}
-            disabled={!fromDate && !toDate}
-          >
+          <button type="button" className="upload-history-clear" onClick={() => { setFromDate(''); setToDate('') }} disabled={!fromDate && !toDate}>
             Clear
           </button>
           <span className="upload-history-count">
-            {invalidDateRange
-              ? 'Choose a valid date range'
-              : `Showing ${showingDateCount} report ${showingDateCount === 1 ? 'date' : 'dates'}`}
+            {invalidDateRange ? 'Choose a valid date range' : `Showing ${showingDateCount} report ${showingDateCount === 1 ? 'date' : 'dates'}`}
           </span>
         </div>
 
+        {historyError && <div className="notice error upload-history-action-error">{historyError}</div>}
         <div className="upload-history-grid">
-          <HistoryTable
-            title="Collection & Receipt Details"
-            roles={collectionRoles}
-            history={invalidDateRange ? [] : filteredHistory}
-            loading={historyLoading}
-            selectedDate={reportDate}
-            onView={handleViewHistoryFile}
-            onDownload={handleDownloadHistoryFile}
-            onDelete={(file, date) => deleteUpload(file.upload_id, date)}
-            viewingKey={viewingKey}
-            downloadingKey={downloadingKey}
-            deletingUpload={deletingUpload}
-            canDelete={can.edit}
-            uploading={uploading}
-            busy={busy}
-          />
-
-          <HistoryTable
-            title="Bank Statement & Challan Details"
-            roles={bankRoles}
-            history={invalidDateRange ? [] : filteredHistory}
-            loading={historyLoading}
-            selectedDate={reportDate}
-            onView={handleViewHistoryFile}
-            onDownload={handleDownloadHistoryFile}
-            onDelete={(file, date) => deleteUpload(file.upload_id, date)}
-            viewingKey={viewingKey}
-            downloadingKey={downloadingKey}
-            deletingUpload={deletingUpload}
-            canDelete={can.edit}
-            uploading={uploading}
-            busy={busy}
-          />
+          <HistoryTable title="Collection & Receipt Details" roles={collectionRoles} {...tableProps} />
+          <HistoryTable title="Bank Statement & Challan Details" roles={bankRoles} {...tableProps} />
         </div>
-        {historyActionError && (
-          <div className="notice error upload-history-action-error">{historyActionError}</div>
-        )}
+        {historyActionError && <div className="notice error upload-history-action-error">{historyActionError}</div>}
       </section>
       {preview && (
         <HistoryPreviewDialog
@@ -719,10 +615,7 @@ export default function UploadPage() {
           error={previewError}
           onDownload={handleDownloadHistoryFile}
           downloading={downloadingKey === `${preview.upload_id}-${preview.date}`}
-          onClose={() => {
-            setPreview(null)
-            setPreviewError('')
-          }}
+          onClose={() => { setPreview(null); setPreviewError('') }}
         />
       )}
     </>

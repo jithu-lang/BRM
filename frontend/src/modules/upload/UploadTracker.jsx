@@ -1,13 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
+import { useAuth } from '../../auth/AuthProvider'
 import { API_BASE, apiFetch } from '../../api/client'
+import { FILE_ROLES } from '../../app/constants'
+import { formatDay } from '../../lib/dates'
 
 /* ---------------------------------------------------------------------------
    Upload tracker (Upload Files page): ONE row for the whole month, one ring per day.
    Each ring is split into four 90° segments, one per document (Bank, Collection, Challan, Cigarette).
    A segment is coloured when that document is uploaded and light grey when it is missing (red when a past working day has no files);
    the centre shows how many of the four are in. Sundays are shaded out and not counted.
-   Reloads by itself whenever the stored dates change (after an upload or delete).
+   Reloads by itself whenever stored data changes (after an upload batch, a delete or a reconcile).
+
+   It is also the upload area: drop files anywhere on it, or use the small Upload button at the top
+   right. The result of each file, the Reconcile button and what is still missing show below it.
 --------------------------------------------------------------------------- */
 
 async function apiGet(path, signal) {
@@ -66,8 +72,26 @@ const TRACKER_CSS = String.raw`
 .track-legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef1f4; font-size: 12px; color: #667; }
 .track-legend span { display: inline-flex; align-items: center; gap: 8px; }
 .leg-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
+.leg-bar { display: inline-block; width: 15px; height: 5px; border-radius: 3px; }
 .track-legend .sun-box { width: 12px; height: 12px; margin: 0; border-radius: 3px; }
-@media print { .track-title button, .track-title select { display: none; } }
+@media print { .track-title button, .track-title select, .track-upload { display: none; } }
+
+/* Upload: small button at the top right, the whole tracker is a drop target */
+.dash-track { position: relative; }
+.track-upload { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.track-upload-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid #1f9d6b; border-radius: 8px; background: #fff; color: #17795a; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.track-upload-btn:hover:not(:disabled) { background: #eaf7f1; }
+.track-upload-btn:disabled { opacity: .55; cursor: default; }
+.track-upload-btn input { display: none; }
+.track-drop-hint { font-size: 12px; color: #8a95a5; }
+.track-count { font-size: 12.5px; font-weight: 700; color: #51657b; white-space: nowrap; }
+.track-count.complete { color: #1d8a5f; }
+.track-drop-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; border: 2px dashed #1f9d6b; border-radius: 14px; background: rgba(234, 247, 241, .92); color: #17795a; font-size: 16px; font-weight: 800; pointer-events: none; }
+.track-drop-overlay.busy { border-color: #b7c2cf; background: rgba(243, 246, 250, .92); color: #6c7d92; }
+.track-status { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.track-status .upload-log { margin: 0; }
+.track-status-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #51657b; }
+.track-status-row .primary { padding: 6px 14px; font-size: 13px; }
 
 `
 
@@ -78,6 +102,7 @@ const isSunday = iso => new Date(`${iso}T00:00:00`).getDay() === 0
 const SEG_COLORS = { bank_statement: '#2f6fd0', collection_sheet: '#26a08b', challan_statement: '#e0a030', cig_receipt_sheet: '#8b6fc9' }
 const RING_KEYS = ['bank_statement', 'collection_sheet', 'challan_statement', 'cig_receipt_sheet']
 const BANKS = [{ key: 'tmb', label: 'TMB', color: '#e0592b' }, { key: 'hdfc', label: 'HDFC', color: '#5f9a1f' }]
+const SOA_COLORS = { tmb: '#8b5cf6', hdfc: '#db2777' }
 const BANK_STMT_FALLBACK = '#2f6fd0' // a Bank Statement that isn't tagged TMB or HDFC
 const FALLBACK_COLORS = ['#2f6fd0', '#26a08b', '#e0a030', '#8b6fc9']
 const segColor = (role, i) => SEG_COLORS[role.key] || FALLBACK_COLORS[i % FALLBACK_COLORS.length]
@@ -110,16 +135,32 @@ function Ring({ fills, count, missed }) {
 
 const dayLabel = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })
 
+const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files')
+
 export default function UploadTracker({ onDateSelect }) {
+  const { can } = useAuth()
   const {
     reportDate,
     changeDate,
-    dates,
-    reconciledAt,
     uploading,
+    dataVersion,
     selectedLocation: location,
-    setSelectedLocation: setLocation
+    setSelectedLocation: setLocation,
+    uploadLog, uploadedFiles, uploadedCount, allFilesUploaded, reconciling, result, reportStale, busy,
+    processFiles, runReconcile,
   } = useReport()
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const uploadDisabled = !can.edit || uploading || busy
+  const takeFiles = list => { const files = Array.from(list || []); if (files.length && !uploadDisabled) processFiles(files) }
+  const dropHandlers = can.edit ? {
+    onDragEnter: e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current += 1; setDragging(true) },
+    onDragOver: e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = uploadDisabled ? 'none' : 'copy' },
+    onDragLeave: e => { if (!hasFiles(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) },
+    onDrop: e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current = 0; setDragging(false); takeFiles(e.dataTransfer.files) },
+  } : {}
+  const waitingFor = FILE_ROLES.filter(role => role.key !== 'bank_statement' && !uploadedFiles[role.key]).map(role => role.label)
+  if (!uploadedFiles.bank_statement) waitingFor.unshift('TMB or HDFC Bank Statement')
 
   const [pickedMonth, setPickedMonth] = useState(null) // 'YYYY-MM'; null = follow the selected report date
   const [focusTick, setFocusTick] = useState(0)
@@ -144,7 +185,7 @@ export default function UploadTracker({ onDateSelect }) {
 
   useEffect(() => {
     if (uploading) return undefined // one refresh when the whole batch has finished, not one per file
-    const controller = new AbortController()
+    const controller = new window.AbortController()
     const first = `${month}-01`
     const last = `${month}-${pad2(new Date(year, mon, 0).getDate())}`
     setTrack(t => ({ ...t, loading: true, failed: false }))
@@ -158,7 +199,7 @@ export default function UploadTracker({ onDateSelect }) {
       })
       .catch(error => { if (error?.name !== 'AbortError') setTrack(t => ({ ...t, loading: false, failed: error?.status || true })) })
     return () => controller.abort()
-  }, [month, year, mon, location, dates, reconciledAt, uploading, focusTick])
+  }, [month, year, mon, location, dataVersion, uploading, focusTick])
 
   const { days } = track
   const roles = RING_KEYS.map(key => ({ key, label: ROLE_NAMES[key] }))
@@ -169,8 +210,9 @@ export default function UploadTracker({ onDateSelect }) {
   const go = (y, m) => { const d = new Date(y, m - 1, 1); setPickedMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`) }
 
   return (
-    <section className="dash-track" aria-label="Upload tracker">
+    <section className="dash-track" aria-label="Upload tracker" {...dropHandlers}>
       <style>{TRACKER_CSS}</style>
+      {dragging && <div className={`track-drop-overlay${uploadDisabled ? ' busy' : ''}`}>{uploadDisabled ? 'Please wait — an upload or reconcile is running' : 'Drop the files to upload'}</div>}
       <div className="track-top">
         <div className="track-title">
           <h2>Upload tracker</h2>
@@ -186,6 +228,19 @@ export default function UploadTracker({ onDateSelect }) {
             {locations.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
           <button type="button" className="track-btn" onClick={() => go(year, mon + 1)} aria-label="Next month">›</button>
+        </div>
+        <div className="track-upload">
+          {can.edit && <>
+            <label className="track-upload-btn" title="Bank statement, food collection, challan, receipt and TMB / HDFC files · CSV, XLSX or XLS · any order">
+              <input type="file" multiple accept=".csv,.xlsx,.xls" disabled={uploadDisabled}
+                onChange={e => { const picked = e.target.files; takeFiles(picked); e.target.value = '' }} />
+              <span aria-hidden="true">⬆</span>{uploading ? 'Uploading…' : reconciling ? 'Reconciling…' : 'Upload'}
+            </label>
+            <span className="track-drop-hint">or drop files here</span>
+          </>}
+          <span className={`track-count${allFilesUploaded ? ' complete' : ''}`} title={`Files uploaded for ${formatDay(reportDate, false)}`}>
+            {uploadedCount} of {FILE_ROLES.length} files · {formatDay(reportDate, false)}
+          </span>
         </div>
       </div>
 
@@ -205,7 +260,11 @@ export default function UploadTracker({ onDateSelect }) {
             const total = n + soa.filter(x => x.done).length
             const state = total === 0 ? 'none' : (roles.length && n === roles.length ? 'full' : 'half')
             const missingNames = roles.filter((r, i) => !fills[i].length).map(r => shortName(r.label, r.key))
-            const label = sunday ? `${dayLabel(day.date)}: Sunday, not counted`
+            const soaCount = soa.filter(x => x.done).length
+            const missed = !sunday && total === 0 && day.date < nowIso
+            const label = sunday
+              ? total === 0 ? `${dayLabel(day.date)}: Sunday, no files uploaded`
+                : `${dayLabel(day.date)}: Sunday upload; ${n} of ${roles.length} tracker files and ${soaCount} Statement of Account files uploaded`
               : state === 'full' ? `${dayLabel(day.date)}: all ${roles.length} files uploaded`
               : state === 'none' ? `${dayLabel(day.date)}: no files uploaded`
               : `${dayLabel(day.date)}: ${n} of ${roles.length} files uploaded. Missing ${missingNames.join(', ')}`
@@ -223,10 +282,10 @@ export default function UploadTracker({ onDateSelect }) {
                 {day.date === nowIso && <span className="today-badge">TODAY</span>}
                 <span className="track-num">{Number(day.date.slice(8))}</span>
                 <span className="track-wd">{new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</span>
-                {sunday ? <span className="sun-box" /> : <Ring fills={fills} count={n} missed={total === 0 && day.date < nowIso} />}
-                {sunday ? <span className="bank-spacer" /> : (
+                {sunday && total === 0 ? <span className="sun-box" /> : <Ring fills={fills} count={n} missed={missed} />}
+                {sunday && total === 0 ? <span className="bank-spacer" /> : (
                   <span className="bank-bars" aria-hidden="true">
-                    {soa.map(x => <i key={x.key} title={`${x.label} Statement of Account: ${x.done ? 'uploaded' : 'pending'}`} style={x.done ? { background: x.color } : undefined} />)}
+                    {soa.map(x => <i key={x.key} title={`${x.label} Statement of Account: ${x.done ? 'uploaded' : 'pending'}`} style={x.done ? { background: SOA_COLORS[x.key] } : undefined} />)}
                   </span>
                 )}
               </button>
@@ -236,12 +295,41 @@ export default function UploadTracker({ onDateSelect }) {
       </div>
 
       <div className="track-legend">
+        <span><i className="leg-dot" style={{ background: BANK_STMT_FALLBACK }} /> Bank Statement</span>
+        <span><i className="leg-dot" style={{ background: BANKS[0].color }} /> TMB Bank Statement</span>
+        <span><i className="leg-dot" style={{ background: BANKS[1].color }} /> HDFC Bank Statement</span>
         {roles.filter(r => r.key !== 'bank_statement').map((role, i) => <span key={role.key}><i className="leg-dot" style={{ background: segColor(role, i) }} /> {shortName(role.label, role.key)}</span>)}
-        <span><i className="leg-dot" style={{ background: BANKS[0].color }} /> TMB</span>
-        <span><i className="leg-dot" style={{ background: BANKS[1].color }} /> HDFC</span>
-        <span className="leg-note">Two bars indicate Statement of Account</span>
+        <span><i className="leg-bar" style={{ background: SOA_COLORS.tmb }} /> TMB Statement of Account</span>
+        <span><i className="leg-bar" style={{ background: SOA_COLORS.hdfc }} /> HDFC Statement of Account</span>
+        <span className="leg-note">Bars mark Statement of Account files</span>
         <span><i className="sun-box" /> Sunday</span>
       </div>
+
+      {(uploadLog.length > 0 || reconciling || (uploadedCount > 0 && !uploading)) && (
+        <div className="track-status">
+          {uploadLog.length > 0 && (
+            <ul className="upload-log" aria-live="polite">
+              {uploadLog.map(item => (
+                <li key={item.id} className={`log-${item.status}`}>
+                  <span className="log-icon">{item.status === 'ok' ? '✓' : item.status === 'error' ? '✕' : '…'}</span>
+                  <span className="log-name">{item.name}</span>
+                  <span className="log-message">{item.message}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="track-status-row">
+            {reconciling && <span>Reconciling the uploaded files…</span>}
+            {can.reconcile && uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
+              <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>Reconcile this date</button>
+            )}
+            {!allFilesUploaded && uploadedCount > 0 && !uploading && (
+              <span>Not uploaded yet for {formatDay(reportDate, false)} (matches that need them show as Pending): {waitingFor.join(', ')}.</span>
+            )}
+          </div>
+        </div>
+      )}
+      {!can.edit && <p className="track-note" style={{ marginTop: 12 }}>Your role can view reports but not upload files.</p>}
     </section>
   )
 }

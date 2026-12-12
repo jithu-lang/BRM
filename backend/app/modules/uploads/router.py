@@ -1,16 +1,23 @@
+"""Uploads: store / preview files, list, view, download and delete them (one at a time or in bulk).
+
+Parsing a workbook and writing its rows is CPU and database work; the async routes run it in the
+thread pool (run_in_threadpool) so one upload never blocks every other request on the worker.
+"""
 from datetime import date as Date
 import asyncio
-from typing import Optional
+from typing import List, Optional
 import logging
+import zipfile
 from io import BytesIO
 from urllib.parse import quote
 
 import pandas as pd
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.core.cache import cached_json
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -21,7 +28,6 @@ from app.modules.uploads import service
 from app.modules.sources.repository import ROLE_MODELS
 from app.modules.uploads.models import UploadedFile, UploadedSheet
 from app.modules.uploads.parsing.readers import read_documents
-from typing import Optional
 
 
 router = APIRouter(prefix="/api/bank-reconciliation", tags=["Uploads"])
@@ -53,7 +59,7 @@ async def upload_file(request: Request, response: Response, file: UploadFile = F
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from exc
     try:
-         documents = read_documents(content, name, role or None)
+        documents = await run_in_threadpool(read_documents, content, name, role or None)
     except Exception:
         logger.exception("Spreadsheet parsing failed (reference %s)", getattr(request.state, "request_id", "-"))
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
@@ -67,7 +73,7 @@ async def upload_file(request: Request, response: Response, file: UploadFile = F
     if not documents:
         raise HTTPException(status_code=400, detail="No records remain to upload after skipping the selected dates.")
     response.headers["Cache-Control"] = "no-store"
-    return service.store_upload(db, user, name, content, day, documents)
+    return await run_in_threadpool(service.store_upload, db, user, name, content, day, documents)
 
 
 @router.post("/upload-preview")
@@ -84,7 +90,7 @@ async def preview_upload(file: UploadFile = File(...), report_date: str = Form(.
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid report date. Use YYYY-MM-DD format.") from None
     try:
-        documents = read_documents(content, name, role or None)
+        documents = await run_in_threadpool(read_documents, content, name, role or None)
     except Exception:
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None
     if not documents:
@@ -99,6 +105,88 @@ def latest_uploads(request: Request, date: str, _: CurrentUser = Depends(any_use
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from exc
     return cached_json(request, f"uploads:{day}", lambda: {"date": day.isoformat(), "uploads": service.latest_uploads_for_date(db, day)})
+
+
+def _day(value: Optional[str], name: str = "Date") -> Optional[Date]:
+    if not value:
+        return None
+    try:
+        return Date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{name} must use YYYY-MM-DD format.") from None
+
+
+# Declared before /uploads/{upload_id} so "history" is not taken for an upload id.
+@router.get("/uploads/history")
+def upload_history(request: Request, start: Optional[str] = None, end: Optional[str] = None,
+                   _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")), db=Depends(get_db)):
+    """Uploaded files and matched counts of every report date, in one call (Upload page list)."""
+    from app.modules.reports.service import upload_history as build_history
+    start_day, end_day = _day(start, "Start"), _day(end, "End")
+    return cached_json(request, f"upload-history:v1:{start_day}:{end_day}",
+                       lambda: build_history(db, start_day, end_day))
+
+
+class UploadItem(BaseModel):
+    upload_id: str = Field(..., min_length=1, max_length=100)
+    date: str  # YYYY-MM-DD: the business date whose records are meant
+
+
+class BulkUploadRequest(BaseModel):
+    items: List[UploadItem] = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/uploads/bulk-delete")
+def bulk_delete_uploads(payload: BulkUploadRequest, response: Response, user: CurrentUser = Depends(can_edit),
+                        __=Depends(rate_limit("delete_upload")), db=Depends(get_db)):
+    """Delete several (upload, date) record sets in one request. Each item succeeds or fails on its own."""
+    response.headers["Cache-Control"] = "no-store"
+    results, invalidated = [], 0
+    for item in payload.items:
+        day = _day(item.date)
+        try:
+            outcome = service.delete_upload(db, user, item.upload_id, day)
+            invalidated += int(outcome.get("invalidated_reports") or 0)
+            results.append({"upload_id": item.upload_id, "date": item.date, "deleted": True, **outcome})
+        except HTTPException as exc:
+            db.rollback()
+            results.append({"upload_id": item.upload_id, "date": item.date, "deleted": False, "error": exc.detail})
+    deleted = sum(1 for r in results if r["deleted"])
+    return {"deleted": deleted, "failed": len(results) - deleted, "invalidated_reports": invalidated, "results": results}
+
+
+def _excel_bytes(data: dict) -> bytes:
+    frame = pd.DataFrame(data["rows"], columns=data["columns"])
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        frame.to_excel(writer, index=False, sheet_name="Records")
+    return output.getvalue()
+
+
+def _excel_name(day: Date, role_label: str) -> str:
+    role_name = "".join(character if character.isalnum() else "_" for character in role_label).strip("_")
+    return f"{day.isoformat()}_{role_name}.xlsx"
+
+
+@router.post("/uploads/bulk-download")
+def bulk_download_uploads(payload: BulkUploadRequest, _: CurrentUser = Depends(any_user),
+                          __=Depends(rate_limit("read")), db=Depends(get_db)):
+    """One .zip holding an Excel file of each selected (upload, date) record set."""
+    archive = BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for item in payload.items:
+            day = _day(item.date)
+            data = service.upload_rows_for_date(db, item.upload_id, day)
+            name = _excel_name(day, data["role_label"])
+            stem, n = name[:-5], 2
+            while name in used:  # two files of the same type on one date
+                name, n = f"{stem}_{n}.xlsx", n + 1
+            used.add(name)
+            bundle.writestr(name, _excel_bytes(data))
+    filename = "uploaded_records.zip"
+    headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}", "Cache-Control": "no-store"}
+    return Response(content=archive.getvalue(), media_type="application/zip", headers=headers)
 
 
 @router.get("/uploads/{upload_id}")
@@ -137,19 +225,10 @@ def download_upload_rows(upload_id: str, date: str, _: CurrentUser = Depends(any
         raise HTTPException(status_code=400, detail="Date must use YYYY-MM-DD format.") from None
 
     data = service.upload_rows_for_date(db, upload_id, day)
-    frame = pd.DataFrame(data["rows"], columns=data["columns"])
-    output = BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        frame.to_excel(writer, index=False, sheet_name="Records")
-    output.seek(0)
-
-    role_name = "".join(
-        character if character.isalnum() else "_" for character in data["role_label"]
-    ).strip("_")
-    filename = f"{day.isoformat()}_{role_name}.xlsx"
+    filename = _excel_name(day, data["role_label"])
     headers = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"}
     return StreamingResponse(
-        output,
+        BytesIO(_excel_bytes(data)),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers=headers,
     )
@@ -193,8 +272,6 @@ def edit_source_row(role: str, row_id: int, payload: SourceRowEditRequest, respo
         raise HTTPException(status_code=400, detail="Report date must use YYYY-MM-DD format.") from None
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     return service.edit_source_row(db, user, role, row_id, day, payload.field, payload.value)
-from typing import Optional
-
 @router.get("/upload-status")
 def upload_status(request: Request, start: str, end: str, location: Optional[str] = None,
                   _: CurrentUser = Depends(any_user), __=Depends(rate_limit("read")), db=Depends(get_db)):

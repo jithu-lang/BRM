@@ -9,10 +9,11 @@ import { buildBankStatementColumns } from '../bank/bankStatementColumns'
 import { useAuth } from '../../auth/AuthProvider'
 import { useReport } from '../../app/ReportProvider'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
+import { StatusDot } from '../../components/cells'
 
 // Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
 // for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
-// Statement of Account tables also show each entry's match status against the bank statement.
+// Statement of Account match details share the Instrument / cheque cell, like the other tables.
 export default function AccountEntriesTable({ bank, kind }) {
   const { data, loading, error } = useBankEntries(bank, kind)
   const report = useReport()
@@ -56,7 +57,6 @@ export default function AccountEntriesTable({ bank, kind }) {
       ...(col.creditKey ? [[col.creditKey, r => text(r.values?.[col.creditKey])]] : []),
     ])
     if (kind === 'receipt') {
-      built.push(MATCH_COLUMN)
       csv.push(['Match status', r => r.match?.status || ''], ['Rule', r => r.match?.rule || ''],
         ['Bank date', r => r.match?.bank?.date || ''], ['Bank Chq No', r => r.match?.bank?.chq_no || ''],
         ['Bank remarks', r => r.match?.bank?.remarks || ''], ['Match note', r => r.match?.reason || ''])
@@ -95,26 +95,18 @@ export default function AccountEntriesTable({ bank, kind }) {
   )
 }
 
-const BADGE = { Matched: 'ok', 'Amount matched': 'warn', 'Not matched': 'bad' }
-const money = v => (Number(v) ? formatPlain(v) : '')
+const matchTone = status => status === 'Matched' ? 'ok' : status === 'Amount matched' ? 'warn' : status === 'Not matched' ? 'bad' : 'muted'
 
-// Match status of a Statement of Account entry against the bank statement (rules: backend matching.py).
-const MATCH_COLUMN = {
-  key: 'match',
-  label: 'Match status',
-  text: r => [r.match?.status, r.match?.rule, r.match?.bank?.chq_no, r.match?.bank?.remarks].filter(Boolean).join(' '),
-  render: r => {
-    const m = r.match
-    if (!m) return <span className="none">—</span>
-    const b = m.bank
-    return <div className="stacked-cell match-cell" title={m.reason || undefined}>
-      <span className={`badge ${BADGE[m.status] || 'muted'}`}>{m.status}</span>
-      <span className="stack-line match-rule">{m.rule} rule{m.reference ? ` · ref ${m.reference}` : ''}</span>
-      {b && <span className="stack-line">Bank {b.date || ''} · {money(m.compared_with === 'bank debit' ? b.debit : b.credit)}</span>}
-      {b && (b.chq_no || b.remarks) && <span className="stack-line match-bank">{[b.chq_no && `Chq ${b.chq_no}`, b.remarks].filter(Boolean).join(' · ')}</span>}
-      {m.reason && <span className="stack-line match-reason">{m.reason}</span>}
-    </div>
-  },
+function matchDetails(match) {
+  if (!match) return []
+  const bank = match.bank
+  const comparedAmount = bank ? Number(match.compared_with === 'bank debit' ? bank.debit : bank.credit) : 0
+  return [
+    bank && `Bank ${bank.date || ''}${comparedAmount ? ` · ${formatPlain(comparedAmount)}` : ''}`,
+    bank && (bank.chq_no || bank.remarks) && [bank.chq_no && `Chq ${bank.chq_no}`, bank.remarks].filter(Boolean).join(' · '),
+    match.reason,
+    !match.reason && `${match.rule} rule${match.reference ? ` · ref ${match.reference}` : ''}`,
+  ].filter(Boolean)
 }
 
 const norm = h => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -150,7 +142,10 @@ function buildColumn(col, index, keys) {
     creditKey,
     center: Boolean(col.amount),
     value,
-    text: r => [...lines.map(l => text(l.get(r))), creditKey ? text(r.values?.[creditKey]) : ''].filter(Boolean).join(' '),
+    text: r => [
+      ...lines.map(l => text(l.get(r))), creditKey ? text(r.values?.[creditKey]) : '',
+      ...(col.label === 'Instrument / cheque' ? [r.match?.status, ...matchDetails(r.match)] : []),
+    ].filter(Boolean).join(' '),
     render: r => {
       if (col.amount) {
         const v = first.get(r)
@@ -162,10 +157,22 @@ function buildColumn(col, index, keys) {
         </div>
       }
       const shown = lines.filter(l => has(l.get(r)))
-      if (!shown.length) return <span className="none">—</span>
-      return <div className="stacked-cell">
-        {shown.map(l => <span key={l.header} className={l.strong ? 'stack-line strong' : 'stack-line'}>{String(l.get(r))}</span>)}
+      const match = col.label === 'Instrument / cheque' ? r.match : null
+      if (!shown.length && !match) return <span className="none">—</span>
+      const details = matchDetails(match)
+      const detailTone = match?.reason && matchTone(match.status) === 'bad' ? ' bad-text'
+        : match?.reason && matchTone(match.status) === 'warn' ? ' warn-text' : ''
+      const sheetLines = shown.map(l => <span key={l.header} className={l.strong ? 'stack-line strong' : 'stack-line'}>{String(l.get(r))}</span>)
+      if (match) return <div className="with-dot">
+        <StatusDot tone={matchTone(match.status)} label={match.status} reason={match.reason} />
+        <div className="cell">
+          {sheetLines}
+          {details.map((detail, index) => (
+            <span key={`match-${index}`} className={`tiny${detailTone}`}>{detail}</span>
+          ))}
+        </div>
       </div>
+      return <div className="stacked-cell">{sheetLines}</div>
     },
   }
 }

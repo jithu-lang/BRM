@@ -14,9 +14,9 @@ from app.modules.carry_forward.apply import apply_carry_forward_matches
 from app.modules.matching.four_sheet import reconcile_four_sheets
 from app.modules.reports.builders import collection_details_from_rows, to_reconciliation_records
 from app.modules.reports.models import ReconciliationReport, ReportUpload
-from app.modules.sources.repository import role_of_upload, rows_for_report_date
+from app.modules.sources.repository import count_for_report_date, role_of_upload, rows_for_report_date
 from app.modules.uploads.models import UploadedFile, UploadedSheet
-from app.modules.uploads.parsing.roles import is_bank_total_row
+from app.modules.uploads.parsing.roles import ROLE_LABELS, is_bank_total_row
 from app.modules.uploads.service import latest_uploads_for_date, upload_counts_by_date
 
 REQUIRED_ROLES = {
@@ -150,13 +150,16 @@ def run_reconciliation(db, actor: Actor | None, upload_ids: dict, report_date: O
 def save_report(db, report_date: date, upload_ids: dict, payload: dict, actor: Actor | None) -> None:
     """Insert or replace the saved report for report_date (the caller commits)."""
     body = jsonable_encoder(payload)
+    counts = matched_counts(body) or {"matched": 0, "total": 0}
     report = db.query(ReconciliationReport).filter(ReconciliationReport.report_date == report_date).first()
     now = datetime.now(timezone.utc)
     if report is None:
         db.add(ReconciliationReport(report_date=report_date, upload_ids=upload_ids, payload=body,
-                                    reconciled_at=now, reconciled_by=actor.user_id if actor else None))
+                                    reconciled_at=now, reconciled_by=actor.user_id if actor else None,
+                                    matched_counts=counts))
     else:
         report.upload_ids, report.payload, report.reconciled_at = upload_ids, body, now
+        report.matched_counts = counts
         report.reconciled_by = actor.user_id if actor else report.reconciled_by
     db.query(ReportUpload).filter(ReportUpload.report_date == report_date).delete(synchronize_session=False)
     db.add_all([ReportUpload(report_date=report_date, upload_id=uid, role=role) for role, uid in upload_ids.items()])
@@ -192,7 +195,7 @@ def state(db, day: date) -> dict:
         role = f"{bank}_bank_statement"
         upload = uploads.get(role)
         if upload:
-            statement_counts[bank] = len(rows_for_report_date(db, role, upload["upload_id"], day))
+            statement_counts[bank] = count_for_report_date(db, role, upload["upload_id"], day)
     statement_counts["total"] = statement_counts["tmb"] + statement_counts["hdfc"]
     return {
         "date": day.isoformat(),
@@ -202,6 +205,62 @@ def state(db, day: date) -> dict:
         "reconciled_at": report.reconciled_at.isoformat() if report and report.reconciled_at else None,
         "report_upload_ids": report.upload_ids if report else None,
     }
+
+
+def matched_counts(payload) -> Optional[dict]:
+    """Matched / total documents of a saved report, counted the way the Upload page counted them:
+    collection rows grouped by customer + document number; a document is matched when none of its
+    rows is unmatched (bank_particulars.matched is False)."""
+    rows = ((payload or {}).get("collection_details") or {}).get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    documents: dict[str, bool] = {}
+    for index, row in enumerate(rows):
+        number = str(row.get("document_number") or "").strip().lower()
+        customer = str(row.get("customer_code") or row.get("customer_name") or "").strip().lower()
+        key = f"{customer}::{number}" if number else f"entry:{row.get('id', index)}"
+        bad = (row.get("bank_particulars") or {}).get("matched") is False
+        documents[key] = documents.get(key, False) or bad
+    return {"matched": sum(1 for bad in documents.values() if not bad), "total": len(documents)}
+
+
+def upload_history(db, start: Optional[date] = None, end: Optional[date] = None) -> dict:
+    """Uploaded files per business date (latest upload of each role) with the matched count of the
+    saved report, newest date first, in one response (the Upload page used to call /state once per
+    date, which loaded every full report and ran into the rate limit)."""
+    from app.modules.uploads.models import UploadDate
+
+    links = (db.query(UploadDate, UploadedFile)
+             .join(UploadedFile, UploadedFile.upload_id == UploadDate.upload_id)
+             .order_by(UploadedFile.uploaded_at.desc(), UploadedFile.upload_id.desc()))
+    reports = db.query(ReconciliationReport.report_date, ReconciliationReport.matched_counts)
+    if start:
+        links = links.filter(UploadDate.report_date >= start)
+        reports = reports.filter(ReconciliationReport.report_date >= start)
+    if end:
+        links = links.filter(UploadDate.report_date <= end)
+        reports = reports.filter(ReconciliationReport.report_date <= end)
+
+    by_day: dict[date, dict] = {}
+    for link, upload in links.all():  # newest first, so setdefault keeps the latest per role
+        uploads = by_day.setdefault(link.report_date, {})
+        info = {"upload_id": upload.upload_id, "file_name": upload.original_filename,
+                "file_size": upload.file_size, "role_label": ROLE_LABELS.get(link.role, link.role)}
+        uploads.setdefault(link.role, info)
+        if link.role in ("tmb_bank_statement", "hdfc_bank_statement"):
+            uploads.setdefault("bank_statement", {**info, "role_label": ROLE_LABELS["bank_statement"],
+                                                  "source_role": link.role})
+    counts = dict(reports.all())
+    missing = [day for day, value in counts.items() if value is None]
+    if missing:  # reports saved before matched_counts existed: count once and keep the result
+        for report in db.query(ReconciliationReport).filter(ReconciliationReport.report_date.in_(missing)):
+            report.matched_counts = matched_counts(report.payload) or {"matched": 0, "total": 0}
+            counts[report.report_date] = report.matched_counts
+        db.commit()
+    counts = {day: (value if value and value.get("total") else None) for day, value in counts.items()}
+    days = sorted(set(by_day) | set(counts), reverse=True)
+    return {"dates": [{"date": day.isoformat(), "uploads": by_day.get(day, {}),
+                       "has_report": day in counts, "matched_counts": counts.get(day)} for day in days]}
 
 
 def list_dates(db) -> list[dict]:

@@ -41,23 +41,108 @@ export function refreshSession() {
   return refreshPromise
 }
 
+// ---- Throttle and retry ---------------------------------------------------------------------
+// MAX_PARALLEL: requests in flight at once; the rest queue (a page opening no longer fires dozens
+// of requests together). A 429 pauses every new request until the server's Retry-After has passed,
+// then the refused request is sent again with exponential backoff + jitter (up to MAX_RETRIES).
+// Identical GETs already in flight are shared instead of sent twice.
+const MAX_PARALLEL = 6
+const MAX_RETRIES = 4
+const MAX_WAIT_MS = 20000
+let active = 0
+const queue = []
+let pausedUntil = 0 // shared cool-down after a 429
+const inFlightGets = new Map()
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason ?? new window.DOMException('Aborted', 'AbortError')); return }
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve() }, ms)
+    function onAbort() { clearTimeout(timer); reject(signal.reason ?? new window.DOMException('Aborted', 'AbortError')) }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function slot(signal) {
+  if (active >= MAX_PARALLEL) await new Promise(resolve => queue.push(resolve))
+  active += 1
+  const pause = pausedUntil - Date.now()
+  if (pause > 0) {
+    try { await sleep(pause, signal) } catch (err) { release(); throw err }
+  }
+}
+
+function release() {
+  active -= 1
+  const next = queue.shift()
+  if (next) next()
+}
+
+export function retryDelayMs(response, attempt) {
+  const header = response?.headers?.get('Retry-After')
+  let ms = 0
+  if (header) {
+    const seconds = Number(header)
+    ms = Number.isFinite(seconds) ? seconds * 1000 : Math.max(0, Date.parse(header) - Date.now()) || 0
+  }
+  const backoff = 500 * (2 ** attempt)
+  return Math.min(MAX_WAIT_MS, Math.max(ms, backoff) + Math.random() * 300)
+}
+
+// GET (safe to repeat) retries on 429 and on 502/503/504; other methods only on 429, which the
+// server returns before it does any work. options.onRetry(delayMs, attempt, status) lets a page
+// show "retrying in …".
+async function sendWithRetry(url, options, send) {
+  const method = (options.method || 'GET').toUpperCase()
+  for (let attempt = 0; ; attempt += 1) {
+    await slot(options.signal)
+    let response
+    try {
+      response = await send()
+    } finally {
+      release()
+    }
+    const retryable = response.status === 429 || (method === 'GET' && [502, 503, 504].includes(response.status))
+    if (!retryable || attempt >= MAX_RETRIES) return response
+    const delay = retryDelayMs(response, attempt)
+    if (response.status === 429) pausedUntil = Math.max(pausedUntil, Date.now() + delay)
+    options.onRetry?.(delay, attempt + 1, response.status)
+    await sleep(delay, options.signal)
+  }
+}
+
 // Same signature as fetch(url, options); returns the Response.
 export async function apiFetch(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase()
-  // GET responses carry an ETag: let the browser revalidate (304) instead of bypassing its cache.
-  const cache = method === 'GET' && options.cache === 'no-store' ? 'no-cache' : options.cache
-  const send = () => {
-    const headers = new Headers(options.headers || {})
-    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-    return fetch(url, { ...options, cache, headers, credentials: 'include' })
+  const shareable = method === 'GET' && !options.signal && !options.body
+  const key = shareable ? `${url}|${accessToken || ''}` : ''
+  if (key && inFlightGets.has(key)) return (await inFlightGets.get(key)).clone()
+
+  const run = (async () => {
+    // GET responses carry an ETag: let the browser revalidate (304) instead of bypassing its cache.
+    const cache = method === 'GET' && options.cache === 'no-store' ? 'no-cache' : options.cache
+    const { onRetry, ...fetchOptions } = options
+    const send = () => {
+      const headers = new Headers(fetchOptions.headers || {})
+      if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+      return fetch(url, { ...fetchOptions, cache, headers, credentials: 'include' })
+    }
+    let response = await sendWithRetry(url, { ...options, onRetry }, send)
+    if (response.status === 401 && !String(url).includes('/api/auth/login')) {
+      const renewed = await refreshSession()
+      if (renewed) response = await sendWithRetry(url, { ...options, onRetry }, send)
+      else sessionEndedListeners.forEach(listener => listener())
+    }
+    return response
+  })()
+
+  if (!key) return run
+  inFlightGets.set(key, run)
+  try {
+    return (await run).clone()
+  } finally {
+    inFlightGets.delete(key)
   }
-  let response = await send()
-  if (response.status === 401 && !String(url).includes('/api/auth/login')) {
-    const renewed = await refreshSession()
-    if (renewed) response = await send()
-    else sessionEndedListeners.forEach(listener => listener())
-  }
-  return response
 }
 
 export async function parseResponse(response) {

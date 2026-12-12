@@ -15,6 +15,8 @@ class ReconciliationReport(Base):
     payload = Column(JSON, nullable=False)
     reconciled_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     reconciled_by = Column(Integer, nullable=True)  # users.id
+    # {"matched": n, "total": n} documents (Upload page history); null = not computed yet.
+    matched_counts = Column(JSON, nullable=True)
 
 
 class ReportUpload(Base):

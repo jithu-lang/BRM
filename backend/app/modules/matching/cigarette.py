@@ -65,6 +65,18 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
                 "remarks": str(remarks).strip() if remarks else "",
             })
 
+    # Lookups built once (they were scans per register row): bank credits by the last four digits of
+    # their reference, and collection groups by (last 4, day, month) of their cheque reference.
+    # Lists keep the original order, so the first match picked is the same as before.
+    bank_by_last4: dict[str, list[dict]] = {}
+    for entry in bank_index:
+        bank_by_last4.setdefault(entry["last4"], []).append(entry)
+    groups_by_ref: dict[tuple, list[list[Any]]] = {}
+    for rows in groups.values():
+        other = parse_cheque_reference(rows[0].cheque_no)
+        if other and other["day"]:
+            groups_by_ref.setdefault((other["last4"], other["day"], other["month"]), []).append(rows)
+
     def group_hit(rows: list[Any], amount: float) -> list[Any]:
         total = sum(to_float(x.collected_amount) or 0.0 for x in rows)
         if abs(total - amount) <= AMOUNT_TOLERANCE:
@@ -91,11 +103,8 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
         if exact:
             candidates.append(exact)
         if parsed and parsed["day"]:
-            for rows in groups.values():
-                if rows is exact:
-                    continue
-                other = parse_cheque_reference(rows[0].cheque_no)
-                if other and other["last4"] == parsed["last4"] and (other["day"], other["month"]) == (parsed["day"], parsed["month"]):
+            for rows in groups_by_ref.get((parsed["last4"], parsed["day"], parsed["month"]), []):
+                if rows is not exact:
                     candidates.append(rows)
         matched_rows: list[Any] = []
         for rows in candidates:
@@ -114,9 +123,8 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
         matched_on_rerun = False
         if parsed:
             day_month = (parsed["day"], parsed["month"]) if parsed["day"] else None
-            pool = [e for e in bank_index
-                    if e["last4"] == parsed["last4"] and amount_ok(e["credit"])
-                    and getattr(e["row"], "id", None) not in used_bank]
+            pool = [e for e in bank_by_last4.get(parsed["last4"], [])
+                    if amount_ok(e["credit"]) and getattr(e["row"], "id", None) not in used_bank]
             dated = [e for e in pool if day_month and day_month in e["dates"]]
             pick = dated or pool
             if pick:
@@ -158,7 +166,7 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
         bank_reason = None
         if bank_entry is None:
             ins_key = gkey(ins)
-            remark_hit = next((e for e in bank_index if parsed and e["last4"] == parsed["last4"]), None)
+            remark_hit = (bank_by_last4.get(parsed["last4"]) or [None])[0] if parsed else None
             if remark_hit is None and len(ins_key) >= 6:
                 remark_hit = next((e for e in bank_credits
                                    if (e["chq_key"] and e["chq_key"] == ins_key) or ins_key in e["remarks_key"]), None)

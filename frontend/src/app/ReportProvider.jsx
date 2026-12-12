@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { API_BASE, apiFetch, describeError } from '../api/client'
 import { CARRY_COLUMNS } from '../components/collectionColumns'
 import { DATELESS_VIEWS, FILE_ROLES, NAV } from './constants'
-import { brtsOf, has, isUnmatched, safeNumber } from '../lib/format'
+import { isUnmatched, safeNumber } from '../lib/format'
 import { deleteColumn, editColumn } from '../components/EditEntryDialog'
 import { formatDay, todayIso, validIso } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
@@ -23,7 +23,7 @@ function initialFromUrl() {
 }
 
 const ReportCtx = createContext(null)
-const UPLOAD_MIN_INTERVAL_MS = 6000 // configured server limit defaults to 10 requests per minute
+// Network errors only: the API client already waits and retries 429 (rate limit) responses.
 const UPLOAD_MAX_RETRIES = 3
 
 function wait(ms) { return new Promise(resolve => window.setTimeout(resolve, ms)) }
@@ -52,6 +52,11 @@ export function ReportProvider({ children }) {
   const dateRef = useRef(initial.date)
   const [view, setView] = useState(initial.view)
   const [uploadLog, setUploadLog] = useState([]) // result of each dropped file: { id, name, status, message }
+  // Bumped after anything that changes stored uploads or reports (upload batch, delete, reconcile).
+  // The upload tracker and the uploaded-files list reload on it, once per change.
+  const [dataVersion, setDataVersion] = useState(0)
+  const bumpData = useCallback(() => setDataVersion(v => v + 1), [])
+  const batchRef = useRef(false) // true while an upload batch reconciles its dates
   const [uploadedFiles, setUploadedFiles] = useState({})
   const [uploading, setUploading] = useState(false)
   const [deletingUpload, setDeletingUpload] = useState('')
@@ -111,7 +116,10 @@ export function ReportProvider({ children }) {
   const refreshDates = useCallback(async () => {
     try {
       const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/dates`, { cache: 'no-store' })
-      if (response.ok) setDates((await response.json()).dates || [])
+      if (!response.ok) return
+      const next = (await response.json()).dates || []
+      // Same list -> keep the old array, so nothing that depends on `dates` reloads for nothing.
+      setDates(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
     } catch { /* the date list is a convenience; ignore */ }
   }, [])
 
@@ -159,7 +167,7 @@ export function ReportProvider({ children }) {
       })
       .catch(() => { if (active) setLocationDocuments({}) })
     return () => { active = false }
-  }, [reportDate, selectedLocation, dates, reconciledAt, uploading])
+  }, [reportDate, selectedLocation, dataVersion])
 
   // Carry forward entries of every saved report date (independent of the selected date).
   const loadAllCarry = useCallback(async (silent = false) => {
@@ -232,7 +240,6 @@ export function ReportProvider({ children }) {
     setUploading(true); resetNotices(); show()
     let stored = 0
     const reportDays = new Set()
-    let lastUploadStartedAt = 0
     for (let i = 0; i < files.length; i += 1) {
       if (!okType(files[i])) continue
       patch(i, { status: 'uploading', message: 'Checking format…' })
@@ -243,6 +250,7 @@ export function ReportProvider({ children }) {
         previewForm.append('file', files[i])
         const previewResponse = await apiFetch(`${API_BASE}/api/bank-reconciliation/upload-preview`, {
           method: 'POST', body: previewForm, cache: 'no-store',
+          onRetry: delay => patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` }),
         })
         const { rawText: previewText, data: preview } = await parseResponse(previewResponse)
         if (!previewResponse.ok) throw new Error(describeError(preview, previewText, previewResponse.status))
@@ -279,12 +287,10 @@ export function ReportProvider({ children }) {
         form.append('file', files[i])
         let response
         let parsed
+        const onRetry = delay => patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` })
         for (let attempt = 0; attempt <= UPLOAD_MAX_RETRIES; attempt += 1) {
-          const spacing = UPLOAD_MIN_INTERVAL_MS - (Date.now() - lastUploadStartedAt)
-          if (spacing > 0) await wait(spacing)
-          lastUploadStartedAt = Date.now()
           try {
-            response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store' })
+            response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store', onRetry })
           } catch (error) {
             if (attempt >= UPLOAD_MAX_RETRIES) throw error
             const delay = Math.min(30000, 1000 * (2 ** attempt))
@@ -319,10 +325,11 @@ export function ReportProvider({ children }) {
       }
     }
     refreshDates()
-    if (!stored) { setUploading(false); return }
+    if (!stored) { setUploading(false); bumpData(); return }
     const orderedDays = [...reportDays].sort()
     if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])
     setMessage(`${stored} file${stored === 1 ? '' : 's'} saved to ${orderedDays.map(day => formatDay(day, false)).join(', ') || formatDay(uploadDay, false)}.`)
+    batchRef.current = true // one dates / carry forward refresh after the batch, not one per date
     for (const day of orderedDays) {
       try {
         const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/restore/latest-uploads?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
@@ -337,17 +344,22 @@ export function ReportProvider({ children }) {
         }
       } catch { /* can retry reconciliation from the saved date */ }
     }
+    batchRef.current = false
+    refreshDates()
+    loadAllCarry(true)
     setUploading(false)
+    bumpData()
     if (dateRef.current === reportDate) await loadDate(reportDate)
   }
 
-  async function deleteUpload(uploadId, selectedDate = reportDate) {
-    if (!uploadId || uploading || busy || deletingUpload) return
+  // options.confirmed: the caller already asked (the uploaded-files list asks inside its own panel).
+  async function deleteUpload(uploadId, selectedDate = reportDate, options = {}) {
+    if (!uploadId || uploading || busy || deletingUpload) return false
     const day = selectedDate || reportDate
-    if (!await requestDeleteConfirmation(
+    if (!options.confirmed && !await requestDeleteConfirmation(
       'Delete uploaded records?',
       `Are you sure you want to delete this file's records for ${formatDay(day, false)}?`,
-    )) return
+    )) return false
     setDeletingUpload(uploadId)
     resetNotices()
     try {
@@ -358,14 +370,48 @@ export function ReportProvider({ children }) {
       if (!response.ok) throw new Error(describeError(data, rawText, response.status))
       refreshDates()
       loadAllCarry(true)
+      bumpData()
       if (dateRef.current === day) await loadDate(day)
       const cleared = Number(data.invalidated_reports || 0)
       const remaining = Array.isArray(data.remaining_dates) ? data.remaining_dates : []
       setMessage(data.fully_deleted
         ? `Uploaded document deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}.`
         : `Records for ${formatDay(day, false)} were deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}. The file remains for ${remaining.map(value => formatDay(value, false)).join(', ')}.`)
+      return true
     } catch (err) {
       setError(err?.message || 'Could not delete the uploaded document.')
+      return false
+    } finally {
+      setDeletingUpload('')
+    }
+  }
+
+  // Several (upload, date) record sets in one request. items: [{ upload_id, date }]. The caller confirms.
+  async function deleteUploads(items) {
+    const list = (items || []).filter(item => item?.upload_id && item?.date)
+    if (!list.length || uploading || busy || deletingUpload) return null
+    setDeletingUpload('bulk')
+    resetNotices()
+    try {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/uploads/bulk-delete`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify({ items: list.map(({ upload_id, date }) => ({ upload_id, date })) }),
+      })
+      const { rawText, data } = await parseResponse(response)
+      if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+      refreshDates()
+      loadAllCarry(true)
+      bumpData()
+      if (list.some(item => item.date === dateRef.current)) await loadDate(dateRef.current)
+      const cleared = Number(data.invalidated_reports || 0)
+      const failed = (data.results || []).filter(r => !r.deleted)
+      const text = `${data.deleted} of ${list.length} selected ${list.length === 1 ? 'file' : 'files'} deleted${cleared ? `; ${cleared} saved reconciliation ${cleared === 1 ? 'report was' : 'reports were'} cleared` : ''}.`
+      if (failed.length) setError(`${text} Not deleted: ${failed.map(r => `${formatDay(r.date, false)} (${r.error})`).join('; ')}`)
+      else setMessage(text)
+      return data
+    } catch (err) {
+      setError(err?.message || 'Could not delete the selected files.')
+      return null
     } finally {
       setDeletingUpload('')
     }
@@ -392,8 +438,7 @@ export function ReportProvider({ children }) {
       if (!response.ok) {
         throw new Error(describeError(data, rawText, response.status))
       }
-      refreshDates()
-      loadAllCarry(true)
+      if (!batchRef.current) { refreshDates(); loadAllCarry(true); bumpData() }
       if (dateRef.current !== runDay) return // saved under runDay; the page is showing another date now
       setResult(data)
       setReconciledAt(new Date().toISOString())
@@ -765,6 +810,8 @@ export function ReportProvider({ children }) {
     processFiles,
     requestConfirmation,
     deleteUpload,
+    deleteUploads,
+    dataVersion,
     runReconcile,
     saveEdit,
     stepEdit,

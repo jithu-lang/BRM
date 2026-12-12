@@ -81,6 +81,11 @@ def build_bank_particulars(
         if credit is not None and credit > 0 and txn and last4:
             dates = {d for d in (_dm(getattr(bank, "value_date", None)), _dm(getattr(bank, "statement_date", None))) if d}
             bank_index.append({"row": bank, "credit": credit, "txn": txn, "last4": last4, "dates": dates})
+    # Bank credits by the last four digits of their reference, in statement order: one lookup per
+    # collection row instead of a scan of every bank line.
+    by_last4: dict[str, list[dict[str, Any]]] = {}
+    for entry in bank_index:
+        by_last4.setdefault(entry["last4"], []).append(entry)
 
     # Sum collection amounts by cheque/reference, allowing one bank payment to
     # settle multiple invoice rows. Ignore blank cheques rather than group them.
@@ -163,7 +168,7 @@ def build_bank_particulars(
             if key in matched_group_transactions:
                 entry = matched_group_transactions[key]
             else:
-                code_hits = [entry for entry in bank_index if entry["last4"] == code]
+                code_hits = by_last4.get(code, [])
                 amount_hits = [entry for entry in code_hits if abs(entry["credit"] - group_total) <= AMOUNT_TOLERANCE]
                 if not amount_hits and abs(group_total - row_amount) > AMOUNT_TOLERANCE:
                     amount_hits = [entry for entry in code_hits if abs(entry["credit"] - row_amount) <= AMOUNT_TOLERANCE]
@@ -185,8 +190,8 @@ def build_bank_particulars(
 
             amount_matches = abs(entry["credit"] - group_total) <= AMOUNT_TOLERANCE
             amount_candidates = [
-                candidate for candidate in bank_index
-                if candidate["last4"] == code and abs(candidate["credit"] - group_total) <= AMOUNT_TOLERANCE
+                candidate for candidate in by_last4.get(code, [])
+                if abs(candidate["credit"] - group_total) <= AMOUNT_TOLERANCE
             ]
             ambiguous = len(amount_candidates) > 1
             is_matched = amount_matches and not ambiguous
@@ -230,7 +235,7 @@ def build_bank_particulars(
                 entry = group_choice[key]
             else:
                 day_month = (parsed["day"], parsed["month"])
-                candidates = [e for e in bank_index if e["last4"] == parsed["last4"] and day_month in e["dates"]]
+                candidates = [e for e in by_last4.get(parsed["last4"], []) if day_month in e["dates"]]
                 free = [e for e in candidates if getattr(e["row"], "id", None) not in used_bank_ids]
                 exact = [e for e in free if abs(e["credit"] - group_total) <= AMOUNT_TOLERANCE]
                 pick = exact or free
