@@ -907,3 +907,104 @@ box-shadow: 0 14px 32px rgba(20, 43, 37, .16);
 .history-confirm-actions button { width: auto; min-width: 0; }
 .history-confirm-actions .danger { background: #c0392b; border: 1px solid #c0392b; color: #fff; border-radius: 9px; padding: 7px 14px; font: inherit; font-weight: 700; cursor: pointer; }
 .history-confirm-actions .danger:hover { background: #a93226; }
+
+/* Tally module */
+.tally-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0;
+}
+
+.tally-selection {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+
+.tally-selection > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 260px;
+}
+
+.tally-selection label,
+.tally-sheet-tabs > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tally-selection select {
+  padding: 9px 12px;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 7px;
+  min-width: 260px;
+  background: var(--surface, white);
+  color: inherit;
+}
+
+.tally-sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+
+.tally-sheet-tabs button {
+  padding: 8px 13px;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tally-sheet-tabs button.active {
+  background: var(--primary, #2563eb);
+  color: white;
+  border-color: var(--primary, #2563eb);
+}
+
+.tally-upload-info {
+  margin-top: 14px;
+}
+
+/* Tally transaction table */
+.tally-particulars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.tally-particulars span {
+  font-weight: 500;
+}
+
+.tally-particulars small {
+  color: var(--muted, #6b7280);
+  font-size: 12px;
+}
+
+.tally-instrument {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.tally-status-dot {
+  width: 9px;
+  height: 9px;
+  min-width: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.tally-status-dot.pending {
+  background: #9ca3af;
+}
