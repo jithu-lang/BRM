@@ -1,0 +1,178 @@
+
+# ==========================================
+# PYTHON
+# ==========================================
+
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Python build and distribution
+build/
+dist/
+.eggs/
+*.egg
+*.egg-info/
+wheels/
+pip-wheel-metadata/
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+.virtualenv/
+**/venv/
+**/.venv/
+
+# Python testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# ==========================================
+# FASTAPI / BACKEND
+# ==========================================
+
+*.log
+logs/
+backend/logs/
+
+# Uploaded documents and runtime data
+backend/uploads/
+backend/storage/
+backend/media/
+backend/tmp/
+backend/temp/
+
+# Runtime-generated files
+*.pid
+*.seed
+
+# ==========================================
+# ENVIRONMENT VARIABLES / SECRETS
+# ==========================================
+
+.env
+.env.*
+!.env.example
+!.env.sample
+
+backend/.env
+frontend/.env
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# ==========================================
+# NODE / REACT / VITE
+# ==========================================
+
+node_modules/
+**/node_modules/
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+.npm/
+.yarn/
+.pnpm-store/
+
+# Build outputs
+frontend/dist/
+frontend/build/
+dist/
+build/
+
+# Vite
+.vite/
+**/.vite/
+
+# ==========================================
+# DATABASE
+# ==========================================
+
+*.sqlite
+*.sqlite3
+*.db
+
+# PostgreSQL backups and dumps
+*.dump
+*.backup
+*.sql.gz
+
+# ==========================================
+# REDIS / CACHE
+# ==========================================
+
+*.rdb
+dump.rdb
+appendonly.aof
+
+# ==========================================
+# ALEMBIC
+# ==========================================
+
+# Keep migration source files and alembic.ini tracked.
+# Ignore only Python cache files.
+
+# ==========================================
+# IDE / EDITORS
+# ==========================================
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ==========================================
+# OPERATING SYSTEM
+# ==========================================
+
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================================
+# TEMPORARY FILES
+# ==========================================
+
+*.tmp
+*.temp
+*.bak
+*.old
+*.orig
+
+# ==========================================
+# TEST / REPORT OUTPUT
+# ==========================================
+
+test-results/
+coverage/
+playwright-report/
+.nyc_output/
+
+# ==========================================
+# GENERATED DOCUMENTS
+# ==========================================
+
+*.xlsx~
+*.csv~
