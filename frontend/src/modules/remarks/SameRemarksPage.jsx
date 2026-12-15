@@ -4,7 +4,6 @@ import { DateCtx } from '../../app/DateContext'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
-import Stats from '../../components/Stats'
 import { RefGlow } from '../../components/cells'
 import { formatDay, formatStamp } from '../../lib/dates'
 import { brtLabel, formatPlain } from '../../lib/format'
@@ -57,18 +56,12 @@ export default function SameRemarksPage() {
   const summary = state.data?.summary
 
   return (
-    <section className="panel register-panel remarks-page tone-questions">
+    <section className="panel register-panel remarks-page">
       <ModuleHeader
         title="Same remarks"
         subtitle="Bank statement lines whose Remarks repeat for different transactions (for example EBANK 1009). Check each line, map it by hand and save the review to give it a unique id."
-        chip={summary ? `${summary.groups} ${summary.groups === 1 ? 'group' : 'groups'} · ${summary.lines} ${summary.lines === 1 ? 'line' : 'lines'}` : ''}
+        chip={summary ? `${summary.groups} ${summary.groups === 1 ? 'group' : 'groups'} · ${summary.to_review ?? 0} to review` : ''}
       />
-      <Stats items={[
-        ['Groups', summary?.groups ?? '—'],
-        ['Lines', summary?.lines ?? '—'],
-        ['Reviewed', summary?.reviewed ?? '—'],
-        ['To review', summary?.to_review ?? '—'],
-      ]} />
       <div className="remarks-toolbar">
         <input className="remarks-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search remarks, amount, collection number, review id…" />
         <label className="remarks-toggle"><input type="checkbox" checked={onlyOpen} onChange={e => setOnlyOpen(e.target.checked)} /> Only groups still to review</label>

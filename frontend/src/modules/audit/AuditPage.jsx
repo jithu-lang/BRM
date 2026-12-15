@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { apiJson } from '../../api/client'
-import Stats from '../../components/Stats'
 
 const PAGE_SIZE = 50
 const EMPTY_FILTERS = { username: '', action: '', status: '', date_from: '', date_to: '', include_requests: false }
@@ -59,7 +58,6 @@ export default function AuditPage() {
   function apply(e) { e.preventDefault(); setPage(1); setApplied(filters) }
   function reset() { setFilters(EMPTY_FILTERS); setApplied(EMPTY_FILTERS); setPage(1) }
   const pages = Math.max(1, Math.ceil((data.total || 0) / PAGE_SIZE))
-  const failures = (data.items || []).filter(r => r.status === 'failure').length
 
   return (
     <section className="panel register-panel">
@@ -88,7 +86,6 @@ export default function AuditPage() {
         <button type="button" className="outline" onClick={reset}>Reset</button>
       </form>
       {error && <div className="notice error">{error}</div>}
-      <Stats items={[['On this page', (data.items || []).length.toLocaleString('en-IN')], ['Failures on this page', failures.toLocaleString('en-IN')], ['Page', `${page} of ${pages}`]]} />
       <div className="table-wrap">
         <table className="bill-table audit-table">
           <thead>

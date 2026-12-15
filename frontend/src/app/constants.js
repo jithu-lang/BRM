@@ -31,6 +31,7 @@ export const UPLOAD_TYPES = [
 export const NAV = [
   { key: 'mismatch', label: 'Mismatched Entries', icon: '!', home: true },
   { key: 'upload', label: 'Upload Files', icon: '↑' },
+  { key: 'carry', label: 'Carry Forward', icon: '↷' },
   { key: 'collection', label: 'Food Collection Details', icon: '▤' },
   { key: 'receipt', label: 'Receipt Details', icon: '▧' },
   { key: 'tally', label: 'Tally', icon: '▤' },

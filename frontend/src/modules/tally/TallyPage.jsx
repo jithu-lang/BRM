@@ -1,9 +1,9 @@
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
-import Stats from '../../components/Stats'
 import DataTable from '../../components/DataTable'
 import { RefGlow } from '../../components/cells'
 import { display, formatAmount, formatPlain } from '../../lib/format'
@@ -120,11 +120,6 @@ export default function TallyPage() {
   ) || sheets[0]
 
   const activeSheetIndex = activeSheet ? sheets.indexOf(activeSheet) : -1
-
-  const totalTransactions = sheets.reduce(
-    (total, sheet) => total + (sheet.transaction_count || 0),
-    0
-  )
 
   // Fetch the latest matching results for the selected workbook sheet.
   useEffect(() => {
@@ -328,39 +323,19 @@ export default function TallyPage() {
           const bank = match.bank
           const chequeNumber = getChequeNumber(row)
 
+          // Bank line, its ID and the reason go into the hover tooltip.
+          const tip = [
+            match.reason,
+            bank && `${bank.bank} · ${formatDay(bank.date, false)} · ${formatPlain(bank.credit)}`,
+            bank && `Bank Statement ID ${bank.bank_statement_id}`,
+            bank && (bank.remarks || bank.chq_no) && [bank.remarks, bank.chq_no && `Chq ${bank.chq_no}`].filter(Boolean).join(' · '),
+            match.collection_number && `Collection ${match.collection_number}`,
+          ].filter(Boolean).join('\n')
           return (
-            <div className="cell tally-instrument">
-              <RefGlow
-                tone={TONE[match.status] || 'muted'}
-                label={match.status || 'Not checked'}
-                reason={match.reason}
-              >
-                <div className="tally-instrument">
-                  <span className={`tally-status-dot ${match.status === 'Matched' ? 'matched' : match.status === 'Amount matched' ? 'partial' : 'pending'}`} />
-                  <span>{chequeNumber || 'No instrument number'}</span>
-                </div>
+            <div className="cell">
+              <RefGlow tone={TONE[match.status] || 'muted'} label={match.status || 'Not checked'} reason={tip}>
+                <span>{chequeNumber || 'No instrument number'}</span>
               </RefGlow>
-
-              {bank && (
-                <>
-                  <span className="tiny">
-                    Bank Statement ID: {bank.bank_statement_id}
-                  </span>
-                  <span className="tiny">
-                    {bank.bank} · {formatDay(bank.date, false)} · {formatPlain(bank.credit)}
-                  </span>
-                  {(bank.remarks || bank.chq_no) && (
-                    <span className="tiny">
-                      {bank.remarks}
-                      {bank.chq_no ? ` · Chq ${bank.chq_no}` : ''}
-                    </span>
-                  )}
-                </>
-              )}
-
-              {match.status !== 'Matched' && match.reason && (
-                <span className="tiny muted-reason">{match.reason}</span>
-              )}
             </div>
           )
         },
@@ -430,9 +405,9 @@ export default function TallyPage() {
     <section className="panel register-panel">
       <ModuleHeader
         title="Tally"
-        subtitle="Cheque in Hand Book receipts, matched to the bank statement by amount and instrument number, with the collection number / BRT of that bank line."
+        subtitle="Cheque in Hand Book receipts matched to the bank statement by amount and instrument number. Hover a cheque for the bank line it matched."
         tag=""
-        chip={summary ? `${summary.receipts} receipts · ${summary.Matched} matched` : ''}
+        chip={summary ? `${summary.receipts} receipts · ${(summary.receipts || 0) - (summary.Matched || 0)} open` : ''}
       />
 
       {error && <div className="notice error">{error}</div>}
@@ -486,18 +461,6 @@ export default function TallyPage() {
               </div>
             )}
           </div>
-
-          <Stats items={[
-            ['Receipts', summary?.receipts ?? '—'],
-            ['Matched', summary?.Matched ?? '—'],
-            ['Amount matched', summary?.['Amount matched'] ?? '—'],
-            ['Not matched', summary?.['Not matched'] ?? '—'],
-          ]} />
-
-          <Stats items={[
-            ['Report worksheets', sheets.length],
-            ['All workbook transactions', totalTransactions],
-          ]} />
 
           {matches.error && (
             <div className="notice error">{matches.error}</div>

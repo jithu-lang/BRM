@@ -1,7 +1,6 @@
 import React from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
-import Stats from '../../components/Stats'
 import { billCell, billText, outletCell, outletText, salesmanCell, salesmanText } from '../../components/cells'
 import { display, formatAmount, formatPlain, has, safeNumber } from '../../lib/format'
 import { refsCell, refsText } from '../../components/refs'
@@ -31,16 +30,12 @@ export default function ExcessPage() {
   } = useReport()
   return (
     <>
-      <section className="panel register-panel tone-questions">
+      <section className="panel register-panel">
         <ModuleHeader
           title="Excess amount"
           subtitle="Bills collected above the bill amount, and challan / bank credits larger than the collected amount."
-          chip={`${excessRows.length.toLocaleString('en-IN')} entries`}
+          chip={`${excessRows.length.toLocaleString('en-IN')} entries · ${formatAmount(excessRows.reduce((s, r) => s + safeNumber(r.excess_amount), 0))} excess`}
         />
-        <Stats items={[
-          ['Entries', excessRows.length.toLocaleString('en-IN')],
-          ['Total excess', formatAmount(excessRows.reduce((s, r) => s + safeNumber(r.excess_amount), 0))],
-        ]} />
         <DataTable
           actions={can.admin && <SaveChangesButton />}
           columns={[...EXCESS_COLUMNS, ...(can.admin ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={excessRows} csvName="excess_amount.csv"

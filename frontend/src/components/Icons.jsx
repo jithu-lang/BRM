@@ -23,6 +23,8 @@ const PATHS = {
   chevronRight: <path d="m9 6 6 6-6 6" />,
   logout: <><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="m10 16-4-4 4-4" /><path d="M6 12h11" /></>,
   store: <><path d="M4 9.5 5.5 4h13L20 9.5" /><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" /><path d="M5.5 12v8h13v-8" /><path d="M10 20v-4.5h4V20" /></>,
+  carry: <><path d="M4 7h11a4 4 0 0 1 0 8H7" /><path d="m10 11-3 4 3 4" /></>,
+  alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5" /><path d="M12 16.5h.01" /></>,
   doc: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10 13h6M10 17h6" /></>,
 }
 
@@ -38,6 +40,6 @@ export default function Icon({ name, size = 20, className = '', title }) {
 
 // Icon of each module (left rail, top navigation).
 export const MODULE_ICONS = {
-  upload: 'upload', collection: 'collection', receipt: 'receipt', tally: 'tally', bank: 'bank',
+  mismatch: 'alert', carry: 'carry', upload: 'upload', collection: 'collection', receipt: 'receipt', tally: 'tally', bank: 'bank',
   remarks: 'layers', partial: 'clock', excess: 'plus', audit: 'clipboard', users: 'users', account: 'settings',
 }

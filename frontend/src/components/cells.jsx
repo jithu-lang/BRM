@@ -1,6 +1,7 @@
 import React from 'react'
 import { brtsOf, display, has } from '../lib/format'
 import { PendingLine } from './PendingLine'
+import { tipProps } from './HoverTip'
 
 // Table cell renderers shared by the collection, carry forward and other tables.
 export const outletText = r => [r.customer_name, r.customer_code].filter(has).join(' ')
@@ -66,15 +67,16 @@ export function matchState(r) {
   return { label, tone: low === 'matched' ? 'ok' : low.includes('unmatched') ? 'bad' : 'muted', reason: bp?.reason }
 }
 
-// Match status shown on the reference numbers themselves: the numbers sit in a box with a glowing
-// background and border — green matched, red unmatched, amber partly matched, grey pending.
-// (Replaces the green / red dot.) The status is also read out for screen readers.
+// Match status shown on the reference numbers themselves: a soft pill with a status dot — green
+// matched, red unmatched, amber partly matched, grey pending. The reason (and how it matched) shows
+// in the hover tooltip instead of extra lines in the table; screen readers get it as text.
 export function RefGlow({ tone = 'muted', label, reason, children, className = '' }) {
-  const title = reason ? `${label} — ${reason}` : label
+  const said = [label, reason].filter(Boolean).join(' — ')
   return (
-    <span className={`ref-glow ${tone} ${className}`.trim()} title={title}>
-      {children}
-      <span className="sr-only">{` (${title})`}</span>
+    <span className={`ref-glow ${tone} ${className}`.trim()} tabIndex={reason ? 0 : undefined} {...tipProps(label, reason, tone)}>
+      <i className="ref-dot" aria-hidden="true" />
+      <span className="ref-body">{children}</span>
+      <span className="sr-only">{` (${said})`}</span>
     </span>
   )
 }
@@ -90,21 +92,21 @@ export function InstrumentCell({ r }) {
   const cheque = has(r.cheque_no) ? <span className="ref-num">{r.cheque_no}</span> : null
   const bp = r.bank_particulars
   let main = null
-  let how = null
+  let how = ''
   if (r._cig) {
     if (r._cig.bank_matched && has(r._cig.transaction_no)) main = <b className="wrap">{r._cig.transaction_no}</b>
-    if (r._cig.bank_matched && has(r._cig.matched_by)) how = <span className="tiny">{r._cig.matched_by}</span>
-    else if (!r._cig.bank_matched && r._reason) how = <span className={r._cig.pending ? 'tiny' : 'tiny bad-text'}>{r._reason}</span>
+    if (r._cig.bank_matched && has(r._cig.matched_by)) how = r._cig.matched_by
   } else if (bp?.source && bp.matched) {
     if (bp.source === 'bank_statement' && has(bp.instrument_number)) main = <b>{display(bp.instrument_number)}</b>
     else if (bp.source === 'challan') main = <b>{display(bp.reference)}</b>
-    if (main && bp.matched_by) how = <span className="tiny">{bp.matched_by}</span>
+    if (main && bp.matched_by) how = bp.matched_by
   }
   const state = matchState(r)
+  // The reason / how it matched goes into the hover tooltip (one line each).
+  const reason = [state.reason, how && `Matched by ${how}`].filter(Boolean).join('\n')
   return (
     <div className="cell">
-      <RefGlow {...state}>{cheque}{main || (!cheque && <span className="none">—</span>)}</RefGlow>
-      {how}
+      <RefGlow {...state} reason={reason}>{cheque}{main || (!cheque && <span className="none">—</span>)}</RefGlow>
       <PendingLine change={r._pendingEdit} />
     </div>
   )

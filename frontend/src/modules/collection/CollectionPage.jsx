@@ -1,124 +1,41 @@
-import React, { useState } from 'react'
+import React from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
-import { COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS, CSV_COLUMNS_WITH_SALESMAN } from '../../components/collectionColumns'
-import { display, formatAmount } from '../../lib/format'
+import { COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS_WITH_SALESMAN } from '../../components/collectionColumns'
+import { formatAmount } from '../../lib/format'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
-import RerunButtons from '../../components/RerunButtons'
 import { SaveChangesButton } from '../../components/PendingChanges'
 
+// Food collection: every row of the file with its match. The totals of what did not match are on
+// the Mismatched page; open entries of every date are in Carry Forward.
 export default function CollectionPage() {
-  const [showCarry, setShowCarry] = useState(false)
   const { can } = useAuth()
-  const {
-    details,
-    rows,
-    carryRows,
-    dash,
-    dashCarryCount,
-    documentTotal,
-    collectedTotal,
-    collectionBalance,
-    matchedBank,
-    recon,
-    reconciledBillCount,
-    reconciledPct,
-    carryTableColumns,
-    deletingEntry,
-    deleteEntry,
-    setEditing,
-  } = useReport()
+  const { details, rows, collectedTotal, documentTotal, deletingEntry, deleteEntry, setEditing } = useReport()
+  const unmatched = rows.filter(r => r.bank_particulars?.matched === false).length
   return (
-    <>
-      <section className="results-overview" aria-label="Reconciliation summary">
-        <div className="overview-topline">
-          <div>
-            <span className="overview-kicker"><span className="live-dot" /> RECONCILIATION COMPLETE</span>
-            <h2>Collection at a glance</h2>
-            <p>A short summary of food collection bills and collected amounts.</p>
-          </div>
-          <div className="coverage-ring" style={{ '--coverage': `${reconciledPct}%` }} aria-label={`${reconciledPct.toFixed(1)} percent of documents reconciled`}>
-            <div><strong>{reconciledPct.toFixed(0)}%</strong><span>reconciled</span></div>
-          </div>
-        </div>
-        <div className="overview-metrics">
-          <article className="metric-card metric-bills">
-            <span className="metric-icon">▤</span>
-            <span className="metric-label">Reconciled documents</span>
-            <strong>{dash.documents.toLocaleString('en-IN')}</strong>
-            <small>Documents in the table below</small>
-          </article>
-          <article className="metric-card metric-collected">
-            <span className="metric-icon">✓</span>
-            <span className="metric-label">Matched</span>
-            <strong>{dash.matched.toLocaleString('en-IN')}</strong>
-            <small>Matched to the bank statement or challan</small>
-          </article>
-          <article className="metric-card metric-mismatch">
-            <span className="metric-icon">✕</span>
-            <span className="metric-label">Mismatched</span>
-            <strong>{dash.mismatched.toLocaleString('en-IN')}</strong>
-            <small>Not matched to the bank statement or challan</small>
-          </article>
-          <article className="metric-card metric-outstanding">
-            <span className="metric-icon">↷</span>
-            <span className="metric-label">Carry forward</span>
-            <strong>{dashCarryCount.toLocaleString('en-IN')}</strong>
-            <small>Entries waiting to be matched</small>
-          </article>
-          <article className="metric-card metric-documents">
-            <span className="metric-icon">↗</span>
-            <span className="metric-label">Document value</span>
-            <strong>{formatAmount(documentTotal)}</strong>
-            <small>Across {rows.length.toLocaleString('en-IN')} collection rows</small>
-          </article>
-        </div>
-        <div className="overview-bottomline">
-          <div className="coverage-track" aria-hidden="true"><span style={{ width: `${reconciledPct}%` }} /></div>
-          <div className="status-breakdown" aria-label="Reconciliation status">
-            <span><i className="status-dot settled" />{dash.matched.toLocaleString('en-IN')} matched</span>
-            <span><i className="status-dot open" />{dash.mismatched.toLocaleString('en-IN')} mismatched</span>
-          </div>
-        </div>
-      </section>
-
-      <section className={`panel register-panel ${showCarry ? 'tone-questions' : ''}`}>
-        <ModuleHeader
-          title="Food collection details"
-          subtitle={`Worksheet: ${display(details?.sheet_name)} · Header row: ${display(details?.header_row)} · Instrument number matched: ${matchedBank.toLocaleString('en-IN')} · Carry forward: ${carryRows.length.toLocaleString('en-IN')}`}
-          chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} records · ${formatAmount(collectedTotal)} collected`}
-        />
-        
-        {details?.missing_columns?.length > 0 && (
-          <div className="notice error">Columns not found in the food collection file: {details.missing_columns.join(', ')}</div>
-        )}
-        <div className="carry-bar carry-scope-bar">
-          <div className="mode-buttons" role="group" aria-label="Food collection rows to show">
-            <button type="button" className={`mode-btn scope-btn ${!showCarry ? 'active' : ''}`} aria-pressed={!showCarry} onClick={() => setShowCarry(false)}>All entries</button>
-
-            <button type="button" className={`mode-btn scope-btn ${showCarry ? 'active' : ''}`} aria-pressed={showCarry} onClick={() => setShowCarry(true)}>Carry forward · {carryRows.length.toLocaleString('en-IN')}</button>
-
-            <RerunButtons />
-          </div>
-          <span className="switch-hint">{showCarry ? 'Showing unmatched food collection entries' : 'Showing all food collection entries'}</span>
-        </div>
-        <DataTable
-          key={showCarry ? 'collection-carry' : 'collection-all'}
-          columns={showCarry ? carryTableColumns : [...COLLECTION_COLUMNS_WITH_SALESMAN, ...(can.edit ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={showCarry ? carryRows : rows}
-          csvName={showCarry ? 'food_collection_carry_forward.csv' : 'food_collection_details.csv'} csvColumns={showCarry ? CSV_COLUMNS : CSV_COLUMNS_WITH_SALESMAN}
-          placeholder="Search outlet, salesman, bill, collection…"
-          emptyText={showCarry ? 'No unmatched food collection entries.' : 'No food collection rows match the current filters.'} minWidth={1100}
-          actions={can.edit && <SaveChangesButton />}
-        />
-        <div className="footer-totals">
-            <span>Document total <strong>{formatAmount(documentTotal)}</strong></span>
-            <span>Collected total <strong>{formatAmount(collectedTotal)}</strong></span>
-            {recon && <span>Bills reconciled <strong>{reconciledBillCount.toLocaleString('en-IN')}</strong></span>}
-            {recon && <span>Balance <strong>{formatAmount(collectionBalance)}</strong></span>}
-        </div>
-      </section>
-    </>
+    <section className="panel register-panel">
+      <ModuleHeader
+        title="Food collection"
+        subtitle={`Worksheet ${details?.sheet_name || '—'} · header row ${details?.header_row ?? '—'}. Each row shows the bank / challan reference it matched; hover a reference for the reason.`}
+        chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} unmatched`}
+      />
+      {details?.missing_columns?.length > 0 && (
+        <div className="notice error">Columns not found in the food collection file: {details.missing_columns.join(', ')}</div>
+      )}
+      <DataTable
+        columns={[...COLLECTION_COLUMNS_WITH_SALESMAN, ...(can.edit ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
+        rows={rows}
+        csvName="food_collection_details.csv" csvColumns={CSV_COLUMNS_WITH_SALESMAN}
+        placeholder="Search outlet, salesman, bill, collection…"
+        emptyText="No food collection rows match the current filters." minWidth={1100}
+        actions={can.edit && <SaveChangesButton />}
+      />
+      <div className="footer-totals">
+        <span>Documents <strong>{formatAmount(documentTotal)}</strong></span>
+        <span>Collected <strong>{formatAmount(collectedTotal)}</strong></span>
+      </div>
+    </section>
   )
 }

@@ -5,6 +5,9 @@ import ReceiptPage from '../modules/receipt/ReceiptPage'
 import TallyPage from '../modules/tally/TallyPage'
 import SameRemarksPage from '../modules/remarks/SameRemarksPage'
 import MismatchPage from '../modules/mismatch/MismatchPage'
+import CarryPage from '../modules/carry/CarryPage'
+import HoverTip from '../components/HoverTip'
+import UploadTray from '../components/UploadTray'
 import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
 import GlobalBar, { openFind } from '../components/GlobalBar'
@@ -42,11 +45,12 @@ function ModuleView({ moduleKey }) {
   const needsReport = !PAGES_WITHOUT_REPORT.has(moduleKey) && !['upload', 'audit', 'users', 'account'].includes(moduleKey)
   if (needsReport && dateScoped !== false && !result) {
     return restoring || rangeLoading
-      ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section>
+      ? <section className="panel empty-state"><p className="helper">Loading…</p></section>
       : <NoResult onGo={goUpload} />
   }
   switch (moduleKey) {
     case 'upload': return <UploadPage />
+    case 'carry': return <CarryPage />
     case 'collection': return <CollectionPage />
     case 'receipt': return <ReceiptPage />
     case 'tally': return <TallyPage />
@@ -169,15 +173,6 @@ function Notifications({ uploadedCount, effectiveEdits, message, error, setView 
     </div>
   )
 }
-const SUBTITLES = {
-  upload: 'Upload any of the source documents. Each one is shown under its own category.',
-  receipt: 'Receipt register entries with their food collection and bank matching details.',
-  audit: 'Who did what and when: sign-ins, uploads, reconciliations, corrections and admin changes.',
-  users: 'Create accounts, set roles and reset passwords.',
-  account: 'Your profile, password and signed-in devices.',
-  tally: 'Tally Cheque in Hand receipts matched to the bank statement, with their collection number or BRT.',
-  remarks: 'Bank lines that share the same Remarks: review them, map them by hand and give each a unique id.',
-}
 
 function Shell() {
   const { user, logout, can } = useAuth()
@@ -212,6 +207,7 @@ function Shell() {
     dateScoped,
     missingRoles,
     ownFileMissing,
+    allTotal,
   } = useReport()
   // Admin / account pages are not about one report date: no date filter or report notices there.
   const adminView = DATELESS_VIEWS.has(view) && view !== 'upload'
@@ -247,7 +243,7 @@ function Shell() {
               aria-current={view === item.key && !compareKey ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
               <span className="rail-label">{item.label}</span>
-              {counts[item.key] ? <i className="rail-count">{counts[item.key] > 99 ? '99+' : counts[item.key]}</i> : null}
+              {(() => { const n = item.key === 'carry' ? allTotal : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
             </button>
           ))}
           <span className="rail-spacer" />
@@ -259,7 +255,6 @@ function Shell() {
         <header className="header simple-header">
           <div className="header-copy">
             <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ Mismatched` : NAV.find(n => n.key === view)?.label}</h1>
-            {view !== 'mismatch' && !compareKey && <p className="subtitle">{SUBTITLES[view] || ''}</p>}
           </div>
           {!adminView && (
             <div className="header-right">
@@ -280,8 +275,8 @@ function Shell() {
         </header>
         <GlobalBar minimal />
 
-        {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'mismatch' && !compareKey && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
-        {message && <div className="notice success">{message}</div>}
+        {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'mismatch' && !compareKey && <div className="notice warn slim">The files changed since this report was built — it rebuilds automatically.</div>}
+        {message && <div key={message} className="toast success" role="status">{message}</div>}
         {error && <div className="notice error">{error}</div>}
 
         {compareKey ? (
@@ -299,11 +294,11 @@ function Shell() {
           </div>
         ) : view === 'mismatch' ? <MismatchPage /> : (
           <>
-            {dateScoped && result && !restoring && ownFileMissing && (
-              <div className="notice warn">No {ownFileMissing} has been uploaded for this date, so this module is empty. Upload it on the Upload Files page.</div>
+            {dateScoped && view !== 'carry' && result && !restoring && ownFileMissing && (
+              <div className="notice warn slim">No {ownFileMissing} for this date yet.</div>
             )}
-            {dateScoped && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
-              <div className="notice warn">Showing the files uploaded so far. Waiting for: {(result.pending?.missing_labels || []).join(', ')}.</div>
+            {dateScoped && view !== 'carry' && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
+              <div className="notice slim muted-notice">Waiting for: {(result.pending?.missing_labels || []).join(', ')}.</div>
             )}
             <ModuleView moduleKey={view} />
           </>
@@ -312,9 +307,11 @@ function Shell() {
         {editing && <EditEntryDialog row={editing} error={editError} onApply={stageEdit} onClose={() => { setEditing(null); setEditError('') }} />}
         <PendingChangesPopup />
 
-        <footer>Avensons Bank Reconciliation · Four-source reconciliation</footer>
+        <footer>Avensons Bank Reconciliation</footer>
       </main>
       </div>
+      <HoverTip />
+      <UploadTray />
     </div>
     </DateCtx.Provider>
   )

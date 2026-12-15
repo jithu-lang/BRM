@@ -146,7 +146,7 @@ export default function UploadTracker({ onDateSelect }) {
     uploading,
     dataVersion,
     selectedLocation: location, // set in the global location bar
-    uploadLog, uploadedFiles, uploadedCount, allFilesUploaded, reconciling, result, reportStale, busy,
+    uploadedFiles, uploadedCount, allFilesUploaded, reconciling, result, reportStale, busy,
     processFiles, runReconcile,
   } = useReport()
   const [dragging, setDragging] = useState(false)
@@ -298,26 +298,16 @@ export default function UploadTracker({ onDateSelect }) {
         <span><i className="sun-box" /> Sunday</span>
       </div>
 
-      {(uploadLog.length > 0 || reconciling || (uploadedCount > 0 && !uploading)) && (
+      {/* Per-file upload progress is in the floating upload tray (bottom right). */}
+      {(reconciling || (uploadedCount > 0 && !uploading)) && (
         <div className="track-status">
-          {uploadLog.length > 0 && (
-            <ul className="upload-log" aria-live="polite">
-              {uploadLog.map(item => (
-                <li key={item.id} className={`log-${item.status}`}>
-                  <span className="log-icon">{item.status === 'ok' ? '✓' : item.status === 'error' ? '✕' : item.status === 'skipped' ? '↷' : '…'}</span>
-                  <span className="log-name">{item.name}</span>
-                  <span className="log-message">{item.message}</span>
-                </li>
-              ))}
-            </ul>
-          )}
           <div className="track-status-row">
-            {reconciling && <span>Reconciling the uploaded files…</span>}
+            {reconciling && <span>Matching with the bank statement…</span>}
             {can.reconcile && uploadedCount > 0 && (!result || reportStale) && !busy && !uploading && (
               <button type="button" className="primary" onClick={() => runReconcile('reconcile-four-files', false)}>Reconcile this date</button>
             )}
             {!allFilesUploaded && uploadedCount > 0 && !uploading && (
-              <span>Not uploaded yet for {formatDay(reportDate, false)} (matches that need them show as Pending): {waitingFor.join(', ')}.</span>
+              <span>Still to upload for {formatDay(reportDate, false)}: {waitingFor.join(', ')}.</span>
             )}
           </div>
         </div>

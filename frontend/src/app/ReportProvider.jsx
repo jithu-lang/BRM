@@ -59,6 +59,7 @@ export function mergeReports(states) {
 const ReportCtx = createContext(null)
 // Network errors only: the API client already waits and retries 429 (rate limit) responses.
 const UPLOAD_MAX_RETRIES = 3
+const UPLOAD_PARALLEL = 3 // files checked and stored at the same time
 
 function wait(ms) { return new Promise(resolve => window.setTimeout(resolve, ms)) }
 
@@ -121,6 +122,9 @@ export function ReportProvider({ children }) {
   }, [])
   const openCompare = useCallback(key => { setViewState('mismatch'); setCompareKey(key) }, [])
   const [uploadLog, setUploadLog] = useState([]) // result of each dropped file: { id, name, status, message }
+  // Upload tray: { items: [{ id, name, size, status, message, kind, detail }], phase: uploading | matching | done, open }
+  const [uploadQueue, setUploadQueue] = useState({ items: [], phase: 'done', open: false })
+  const closeUploadQueue = useCallback(() => setUploadQueue(prev => ({ ...prev, open: false })), [])
   // Bumped after anything that changes stored uploads or reports (upload batch, delete, reconcile).
   // The upload tracker and the uploaded-files list reload on it, once per change.
   const [dataVersion, setDataVersion] = useState(0)
@@ -217,9 +221,10 @@ export function ReportProvider({ children }) {
 
   // Load everything stored for a date: its uploads and its saved report. Only the
   // upload form (chosen file / document type) starts fresh; results come back as saved.
-  const loadDate = useCallback(async (day) => {
+  // options.silent: refresh in place (after an upload batch) without the "Loading…" state.
+  const loadDate = useCallback(async (day, options = {}) => {
     const seq = ++loadSeq.current
-    setRestoring(true)
+    if (!options.silent) setRestoring(true)
     try {
       const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
       if (!response.ok) throw new Error(`Could not load ${day} (HTTP ${response.status}).`)
@@ -342,6 +347,11 @@ export function ReportProvider({ children }) {
   // Uploads are grouped by transaction date returned by the server, not the
   // date selected when the source workbook was dropped.
   // role: '' = recognise each document from its header row; otherwise store every file as that type.
+  //
+  // Up to UPLOAD_PARALLEL files are checked and stored at the same time. Each file's progress shows
+  // in the upload tray (uploadQueue) only — the page itself is not touched while the batch runs, so
+  // the tables do not jump with every file. Questions (cash-only dates, Merge / Replace) come one at
+  // a time. When every file is stored, each affected date is matched once and the page refreshes once.
   async function processFiles(fileList, role = '') {
     if (uploading || busy) return
     const files = Array.from(fileList || [])
@@ -351,46 +361,53 @@ export function ReportProvider({ children }) {
     const okType = f => /\.(csv|xlsx|xls)$/i.test(f.name)
     const stamp = Date.now()
     let log = files.map((f, i) => ({
-      id: `${stamp}-${i}`, name: f.name,
-      status: okType(f) ? 'waiting' : 'error',
-      message: okType(f) ? 'Waiting…' : 'Only CSV, XLSX and XLS files are supported.',
+      id: `${stamp}-${i}`, name: f.name, size: f.size,
+      status: okType(f) ? 'queued' : 'error',
+      message: okType(f) ? 'Queued' : 'Only CSV, XLSX and XLS files are supported.',
     }))
-    const show = () => { if (dateRef.current === uploadDay) setUploadLog([...log]) }
-    const patch = (i, change) => { log = log.map((item, k) => (k === i ? { ...item, ...change } : item)); show() }
+    const publish = phase => setUploadQueue(prev => ({ ...prev, items: log, ...(phase ? { phase } : {}) }))
+    const patch = (i, change) => { log = log.map((item, k) => (k === i ? { ...item, ...change } : item)); publish() }
 
-    setUploading(true); resetNotices(); show()
+    setUploading(true); resetNotices()
+    setUploadQueue({ items: log, phase: 'uploading', open: true, startedAt: stamp, summary: '' })
     let stored = 0
     let tallyStored = 0
     let rememberedMode = null // Merge / Replace chosen "for the other files" of this batch
     const reportDays = new Set()
-    for (let i = 0; i < files.length; i += 1) {
-      if (!okType(files[i])) continue
-      patch(i, { status: 'uploading', message: 'Checking format…' })
+    // Dialogs one after another, even though files are processed side by side.
+    let dialogs = Promise.resolve()
+    const ask = question => { const run = dialogs.then(question); dialogs = run.catch(() => null); return run }
+    let finished = 0
+
+    async function handle(i) {
+      const file = files[i]
+      if (!okType(file)) return
+      patch(i, { status: 'checking', message: 'Checking format…' })
       try {
         const previewForm = new FormData()
         previewForm.append('report_date', uploadDay)
         if (role) previewForm.append('role', role)
-        previewForm.append('file', files[i])
+        previewForm.append('file', file)
         const previewResponse = await apiFetch(`${API_BASE}/api/bank-reconciliation/upload-preview`, {
           method: 'POST', body: previewForm, cache: 'no-store',
-          onRetry: delay => patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` }),
+          onRetry: delay => patch(i, { status: 'checking', message: `Server busy · retry in ${Math.ceil(delay / 1000)}s` }),
         })
         const { rawText: previewText, data: preview } = await parseResponse(previewResponse)
         if (!previewResponse.ok) throw new Error(describeError(preview, previewText, previewResponse.status))
 
         // A Tally Cheque in Hand workbook: stored with the Tally workbooks (same Upload button).
         if (preview.kind === 'tally') {
-          patch(i, { status: 'uploading', message: 'Tally workbook: extracting transactions…' })
+          patch(i, { status: 'uploading', message: 'Tally workbook · reading vouchers…', kind: 'Tally' })
           const tallyForm = new FormData()
-          tallyForm.append('file', files[i])
+          tallyForm.append('file', file)
           const tallyResponse = await apiFetch(`${API_BASE}/api/tally/uploads`, { method: 'POST', body: tallyForm, cache: 'no-store' })
           const { rawText: tallyText, data: tally } = await parseResponse(tallyResponse)
           if (!tallyResponse.ok) throw new Error(describeError(tally, tallyText, tallyResponse.status))
           const sheets = Array.isArray(tally.sheets) ? tally.sheets : []
           const transactions = sheets.reduce((total, sheet) => total + Number(sheet.transaction_count || 0), 0)
-          patch(i, { status: 'ok', message: `Tally workbook · ${transactions.toLocaleString('en-IN')} transactions from ${sheets.length} ${sheets.length === 1 ? 'sheet' : 'sheets'} — matched with the bank statement in the Tally module` })
+          patch(i, { status: 'ok', kind: 'Tally', message: `${transactions.toLocaleString('en-IN')} vouchers · ${sheets.length} ${sheets.length === 1 ? 'sheet' : 'sheets'}` })
           tallyStored += 1
-          continue
+          return
         }
 
         let excludedDates = []
@@ -402,10 +419,10 @@ export function ReportProvider({ children }) {
               .join(', ')
             return `• ${formatDay(item.date, false)}: ${item.total_rows} ${item.total_rows === 1 ? 'record' : 'records'} — ${modeSummary}`
           }).join('\n')
-          const confirmed = await requestConfirmation('No Cheque-mode entries on some dates',
+          patch(i, { status: 'asking', message: 'Waiting for your answer…' })
+          const confirmed = await ask(() => requestConfirmation(`${file.name}: no Cheque-mode entries on some dates`,
             `Some dates have no Cheque-mode entries:\n${dateDetails}\n\nUpload them anyway?`,
-            { yesLabel: 'Upload anyway', noLabel: 'Skip dates' },
-          )
+            { yesLabel: 'Upload anyway', noLabel: 'Skip dates' }))
           if (!confirmed) excludedDates = cashOnly.map(item => item.date)
         }
 
@@ -413,14 +430,15 @@ export function ReportProvider({ children }) {
         // duplicates -> merge without asking (the new entries are simply added).
         let mode = 'merge'
         if (preview.has_duplicates) {
-          let choice = rememberedMode
-          if (!choice) {
-            patch(i, { status: 'waiting', message: 'Some entries are already stored — choose Merge or Replace…' })
-            const answer = await requestMergeChoice(files[i].name, preview.merge_check || [], files.length - i - 1)
-            choice = answer?.choice || 'skip'
-            if (answer?.applyAll) rememberedMode = choice
-          }
-          if (choice === 'skip') { patch(i, { status: 'skipped', message: 'Skipped: entries already uploaded; the file was not stored.' }); continue }
+          patch(i, { status: 'asking', message: 'Already uploaded · Merge or Replace?' })
+          const choice = await ask(async () => {
+            if (rememberedMode) return rememberedMode
+            const answer = await requestMergeChoice(file.name, preview.merge_check || [], Math.max(0, files.length - finished - 1))
+            const picked = answer?.choice || 'skip'
+            if (answer?.applyAll) rememberedMode = picked
+            return picked
+          })
+          if (choice === 'skip') { patch(i, { status: 'skipped', message: 'Skipped · already uploaded' }); return }
           mode = choice
         }
 
@@ -429,26 +447,27 @@ export function ReportProvider({ children }) {
           .reduce((total, item) => total + Number(item.total_rows || 0), 0)
         const remainingCollectionRows = Number(preview.collection_row_count || 0) - skippedRows
         if (excludedDates.length && remainingCollectionRows <= 0 && Number(preview.other_document_count || 0) <= 0) {
-          patch(i, { status: 'ok', message: `Skipped collection records for ${excludedDates.map(day => formatDay(day, false)).join(', ')} as requested; nothing else in this file needed uploading.` })
-          continue
+          patch(i, { status: 'skipped', message: `Skipped ${excludedDates.map(day => formatDay(day, false)).join(', ')} as asked` })
+          return
         }
 
+        patch(i, { status: 'uploading', message: mode === 'replace' ? 'Replacing…' : 'Saving…' })
         const form = new FormData()
         form.append('report_date', uploadDay)
         if (role) form.append('role', role)
         if (excludedDates.length) form.append('exclude_dates', excludedDates.join(','))
         form.append('mode', mode)
-        form.append('file', files[i])
+        form.append('file', file)
         let response
         let parsed
-        const onRetry = delay => patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` })
+        const onRetry = delay => patch(i, { status: 'uploading', message: `Server busy · retry in ${Math.ceil(delay / 1000)}s` })
         for (let attempt = 0; attempt <= UPLOAD_MAX_RETRIES; attempt += 1) {
           try {
             response = await apiFetch(endpoint, { method: 'POST', body: form, cache: 'no-store', onRetry })
           } catch (error) {
             if (attempt >= UPLOAD_MAX_RETRIES) throw error
             const delay = Math.min(30000, 1000 * (2 ** attempt))
-            patch(i, { status: 'waiting', message: `Connection issue; retrying in ${Math.ceil(delay / 1000)}s…` })
+            patch(i, { status: 'uploading', message: `Connection issue · retry in ${Math.ceil(delay / 1000)}s` })
             await wait(delay)
             continue
           }
@@ -459,61 +478,84 @@ export function ReportProvider({ children }) {
             throw new Error(describeError(parsed.data, parsed.rawText, response.status))
           }
           const delay = Math.max(retryAfterMs(response), Math.min(30000, 1000 * (2 ** attempt)))
-          patch(i, { status: 'waiting', message: `Server busy; retrying in ${Math.ceil(delay / 1000)}s…` })
+          patch(i, { status: 'uploading', message: `Server busy · retry in ${Math.ceil(delay / 1000)}s` })
           await wait(delay)
         }
         const { data } = parsed
         if (!data.upload_id || !data.role) throw new Error('Upload response did not contain upload_id / role.')
         ;(data.report_dates || [data.report_date || uploadDay]).forEach(day => validIso(day) && reportDays.add(day))
         stored += 1
-        // One file can hold several documents (one per tab, or stacked in one sheet): list each one.
+        // One file can hold several documents (one per tab, or stacked in one sheet).
         const docs = Array.isArray(data.documents) && data.documents.length ? data.documents : [data]
-        const describe = d => {
-          const where = docs.length > 1 || (d.skipped_sheets || []).length ? ` (sheet ${d.sheet_name}${(d.skipped_sheets || []).length ? `; not imported: ${d.skipped_sheets.join(', ')}` : ''})` : ''
-          const merged = d.mode === 'merge' && Number(d.merged_rows) ? ` + ${Number(d.merged_rows).toLocaleString('en-IN')} kept from earlier uploads${Number(d.duplicate_rows) ? ` (${Number(d.duplicate_rows).toLocaleString('en-IN')} duplicates once)` : ''}` : ''
-          const replaced = d.mode === 'replace' ? ' · replaced earlier entries' : ''
-          return `${d.role_label} · ${Number(d.row_count || 0).toLocaleString('en-IN')} rows${merged}${replaced}${where}`
-        }
+        const rowsSaved = docs.reduce((n, d) => n + Number(d.row_count || 0), 0)
         const days = (data.report_dates || []).map(day => formatDay(day, false)).join(', ') || formatDay(uploadDay, false)
-        patch(i, { status: 'ok', role_label: docs.map(d => d.role_label).join(', '), message: `${docs.map(describe).join(' · ')} — saved for ${days}` })
+        const detail = docs.map(d => {
+          const merged = d.mode === 'merge' && Number(d.merged_rows) ? ` + ${Number(d.merged_rows).toLocaleString('en-IN')} kept${Number(d.duplicate_rows) ? ` (${Number(d.duplicate_rows).toLocaleString('en-IN')} duplicates once)` : ''}` : ''
+          const replaced = d.mode === 'replace' ? ' · replaced earlier entries' : ''
+          const where = docs.length > 1 || (d.skipped_sheets || []).length ? ` · sheet ${d.sheet_name}${(d.skipped_sheets || []).length ? ` (not imported: ${d.skipped_sheets.join(', ')})` : ''}` : ''
+          return `${d.role_label}: ${Number(d.row_count || 0).toLocaleString('en-IN')} rows${merged}${replaced}${where}`
+        }).join('\n')
+        patch(i, {
+          status: 'ok', kind: docs.map(d => d.role_label).join(', '), role_label: docs.map(d => d.role_label).join(', '),
+          message: `${rowsSaved.toLocaleString('en-IN')} rows · ${days}`, detail,
+        })
       } catch (err) {
         patch(i, { status: 'error', message: err?.message || 'Upload failed' })
+      } finally {
+        finished += 1
       }
     }
-    refreshDates()
+
+    // A small pool: every file starts as soon as a slot is free.
+    let next = 0
+    const lane = async () => { while (next < files.length) { const i = next; next += 1; await handle(i) } }
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_PARALLEL, files.length) }, lane))
+    setUploadLog(log)
+
+    const failed = log.filter(item => item.status === 'error').length
+    const describeBatch = () => [
+      stored && `${stored} ${stored === 1 ? 'file' : 'files'} saved`,
+      tallyStored && `${tallyStored} Tally ${tallyStored === 1 ? 'workbook' : 'workbooks'}`,
+      failed && `${failed} failed`,
+    ].filter(Boolean).join(' · ') || 'Nothing was uploaded'
+
     if (!stored) {
+      refreshDates()
       setUploading(false); bumpData()
-      if (tallyStored) setMessage(`${tallyStored} Tally ${tallyStored === 1 ? 'workbook' : 'workbooks'} stored. Its receipts are matched with the bank statement in the Tally module.`)
+      setUploadQueue(prev => ({ ...prev, items: log, phase: 'done', summary: describeBatch() }))
       return
     }
+
+    // Match each affected date once (quietly), then show the result once.
     const orderedDays = [...reportDays].sort()
-    if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])
-    setMessage(`${stored} file${stored === 1 ? '' : 's'} saved to ${orderedDays.map(day => formatDay(day, false)).join(', ') || formatDay(uploadDay, false)}.`)
+    publish('matching')
     batchRef.current = true // one dates / carry forward refresh after the batch, not one per date
-    for (const day of orderedDays) {
+    for (const [n, day] of orderedDays.entries()) {
+      setUploadQueue(prev => ({ ...prev, matching: `${formatDay(day, false)}${orderedDays.length > 1 ? ` (${n + 1} of ${orderedDays.length})` : ''}` }))
       try {
         const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/restore/latest-uploads?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
         if (!response.ok) continue
         const data = await response.json()
-        const byRole = Object.fromEntries(Object.entries(data.uploads || {}).map(([role, up]) => [role, {
+        const byRole = Object.fromEntries(Object.entries(data.uploads || {}).map(([key, up]) => [key, {
           upload_id: up.upload_id, filename: up.file_name, file_size: up.file_size, role_label: up.role_label, source_role: up.source_role,
         }]))
-        if (dateRef.current === day) setUploadedFiles(byRole)
         // New documents: run the rerun logic automatically once any two of the four are present;
         // with a single document an admin still builds the report so its module can show it.
-        const present = FILE_ROLES.filter(role => byRole[role.key]?.upload_id).length
-        if (present >= 2 && can.edit) await runReconcile('rerun-carry-forward', true, byRole, day, { auto: true })
-        else if (present >= 1 && can.reconcile) await runReconcile('reconcile-four-files', false, byRole, day, { auto: true })
+        const present = FILE_ROLES.filter(r => byRole[r.key]?.upload_id).length
+        if (present >= 2 && can.edit) await runReconcile('rerun-carry-forward', true, byRole, day, { auto: true, quiet: true })
+        else if (present >= 1 && can.reconcile) await runReconcile('reconcile-four-files', false, byRole, day, { auto: true, quiet: true })
       } catch { /* can retry reconciliation from the saved date */ }
     }
     batchRef.current = false
     refreshDates()
     loadAllCarry(true)
     setUploading(false)
-    bumpData()
-    // After an upload the page shows what did not match the bank statement.
+    setUploadQueue(prev => ({ ...prev, items: log, phase: 'done', matching: '', summary: `${describeBatch()} · ${orderedDays.map(day => formatDay(day, false)).join(', ')}`, days: orderedDays }))
+    // After an upload the page shows what did not match the bank statement — refreshed once.
     if (!compareKey) setViewState('mismatch')
-    if (dateRef.current === reportDate) await loadDate(reportDate)
+    if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])
+    else await loadDate(dateRef.current, { silent: true })
+    bumpData()
   }
 
   // options.confirmed: the caller already asked (the uploaded-files list asks inside its own panel).
@@ -592,7 +634,7 @@ export function ReportProvider({ children }) {
     const endpoint = `${API_BASE}/api/bank-reconciliation/${path}`
     const runDay = dateOverride || reportDate
     isRerun ? setRerunning(true) : setReconciling(true)
-    resetNotices()
+    if (!options.quiet) resetNotices()
     try {
       const response = await apiFetch(endpoint, {
         method: 'POST',
@@ -606,6 +648,7 @@ export function ReportProvider({ children }) {
       }
       if (!batchRef.current) { refreshDates(); loadAllCarry(true); bumpData() }
       if (dateRef.current !== runDay) return // saved under runDay; the page is showing another date now
+      if (options.quiet) return // an upload batch: the page is refreshed once when the batch ends
       setResult(data)
       setReconciledAt(new Date().toISOString())
       if (!isRerun) setUploadLog([])
@@ -1040,6 +1083,8 @@ export function ReportProvider({ children }) {
     setCompareKey,
     uploadLog,
     setUploadLog,
+    uploadQueue,
+    closeUploadQueue,
     uploadedFiles,
     setUploadedFiles,
     uploading,

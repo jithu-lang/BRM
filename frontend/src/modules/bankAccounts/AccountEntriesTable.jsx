@@ -1,8 +1,7 @@
 import React, { useMemo } from 'react'
 import DataTable from '../../components/DataTable'
-import Stats from '../../components/Stats'
 import { ACCOUNT_FILE_ROLES } from '../../app/constants'
-import { formatAmount, formatPlain, has } from '../../lib/format'
+import { formatPlain, has } from '../../lib/format'
 import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
 import { useBankEntries } from './useBankEntries'
 import { buildBankStatementColumns } from '../bank/bankStatementColumns'
@@ -77,20 +76,8 @@ export default function AccountEntriesTable({ bank, kind }) {
   const summary = data?.match_summary
   return (
     <>
-      <Stats items={[
-        ['Entries', rows.length.toLocaleString('en-IN')],
-        ['Debit total', formatAmount(data?.totals?.debit)],
-        ['Credit total', formatAmount(data?.totals?.credit)],
-        ...(summary ? [
-          ['Matched', (summary.Matched || 0).toLocaleString('en-IN')],
-          ['Amount matched', (summary['Amount matched'] || 0).toLocaleString('en-IN')],
-          ['Not matched', (summary['Not matched'] || 0).toLocaleString('en-IN')],
-          ...(summary['Out of scope'] ? [['Out of scope (RE)', summary['Out of scope'].toLocaleString('en-IN')]] : []),
-        ] : []),
-        ['File', fileName || '—'],
-      ]} />
       {summary && rows.length > 0 && summary.bank_rows_searched === 0 && (
-        <div className="notice warn">No {bank.toUpperCase()} bank statement is uploaded for these dates, so every entry shows Not matched (RE vouchers stay Out of scope).</div>
+        <div className="notice warn">No {bank.toUpperCase()} bank statement for these dates yet — entries show Unmatched until it is uploaded.</div>
       )}
       {error && <div className="notice error">{error}</div>}
       <DataTable
@@ -120,7 +107,7 @@ function matchDetails(match) {
     deposit && bankLine('Deposit', deposit, Number(deposit.credit) || Number(deposit.debit)),
     deposit && (deposit.chq_no || deposit.remarks) && [deposit.chq_no && `Chq ${deposit.chq_no}`, deposit.remarks].filter(Boolean).join(' · '),
     match.reason,
-    !match.reason && `${match.rule} rule${match.reference ? ` · ref ${match.reference}` : ''}`,
+    match.reference && `Instrument ${match.reference}`,
   ].filter(Boolean)
 }
 
@@ -174,15 +161,10 @@ function buildColumn(col, index, keys) {
       const shown = lines.filter(l => has(l.get(r)))
       const match = col.label === 'Instrument / cheque' ? r.match : null
       if (!shown.length && !match) return <span className="none">—</span>
-      const details = matchDetails(match)
-      const detailTone = match?.reason && matchTone(match.status) === 'bad' ? ' bad-text'
-        : match?.reason && matchTone(match.status) === 'warn' ? ' warn-text' : ''
       const sheetLines = shown.map(l => <span key={l.header} className={l.strong ? 'stack-line strong' : 'stack-line'}>{String(l.get(r))}</span>)
+      // The rule, the bank row(s) it matched and the reason show in the hover tooltip.
       if (match) return <div className="cell">
-        <RefGlow tone={matchTone(match.status)} label={match.status} reason={match.reason} className="stacked">{sheetLines}</RefGlow>
-        {details.map((detail, index) => (
-          <span key={`match-${index}`} className={`tiny${detailTone}`}>{detail}</span>
-        ))}
+        <RefGlow tone={matchTone(match.status)} label={`${match.status} · ${match.rule} rule`} reason={matchDetails(match).join('\n')} className="stacked">{sheetLines}</RefGlow>
         <PendingLine change={r._pendingEdit} />
       </div>
       return <div className="stacked-cell">{sheetLines}{col.label === 'Instrument / cheque' && <PendingLine change={r._pendingEdit} />}</div>

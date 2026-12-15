@@ -32,3 +32,18 @@ def bank_entries(
     location = (location or "").strip()
     key = f"bank-entries:v2:{bank}:{kind}:{day}:{location or 'all'}"
     return cached_json(request, key, lambda: service.entries(db, day, bank, kind, location or None))
+
+
+@router.get("/bank-entries/carry")
+def bank_entries_carry(
+    request: Request,
+    bank: Literal["tmb", "hdfc"],
+    location: Optional[str] = None,
+    _: CurrentUser = Depends(any_user),
+    __=Depends(rate_limit("read")),
+    db=Depends(get_db),
+):
+    """Open Statement of Account entries (Not matched / Amount matched) of every business date."""
+    location = (location or "").strip()
+    return cached_json(request, f"bank-carry:v1:{bank}:{location or 'all'}",
+                       lambda: service.carry_entries(db, bank, location or None))

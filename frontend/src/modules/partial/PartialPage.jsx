@@ -1,7 +1,6 @@
 import React from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
-import Stats from '../../components/Stats'
 import { billCell, billText, outletCell, outletText, salesmanCell, salesmanText } from '../../components/cells'
 import { formatAmount, formatPlain, safeNumber } from '../../lib/format'
 import { refsCell, refsText } from '../../components/refs'
@@ -38,17 +37,12 @@ export default function PartialPage() {
   } = useReport()
   return (
     <>
-      <section className="panel register-panel tone-questions">
+      <section className="panel register-panel">
         <ModuleHeader
           title="Partially paid"
           subtitle="Bills where the collected amount is less than the bill amount."
-          chip={`${partialShown.length.toLocaleString('en-IN')} bills`}
+          chip={`${partialShown.length.toLocaleString('en-IN')} bills · ${formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.balance), 0))} due`}
         />
-        <Stats items={[
-          ['Partially paid bills', partialShown.length.toLocaleString('en-IN')],
-          ['Collected so far', formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.collected_amount), 0))],
-          ['Balance due', formatAmount(partialShown.reduce((s, r) => s + safeNumber(r.balance), 0))],
-        ]} />
         <DataTable
           actions={can.admin && <SaveChangesButton />}
           columns={[...PARTIAL_COLUMNS, ...(can.admin ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]} rows={partialShown} csvName="partially_paid.csv"
