@@ -18,9 +18,10 @@ function initialFromUrl() {
     const view = q.get('view')
     return {
       date: validIso(date) ? date : todayIso(),
-      view: NAV.some(n => n.key === view) ? view : 'upload',
+      view: NAV.some(n => n.key === view) ? view : 'mismatch',
+      compare: NAV.some(n => n.key === q.get('compare') && !n.home) ? q.get('compare') : '',
     }
-  } catch { return { date: todayIso(), view: 'upload' } }
+  } catch { return { date: todayIso(), view: 'mismatch', compare: '' } }
 }
 
 // Several dates' saved reports as one report: rows, partially paid, excess, register entries and
@@ -95,7 +96,30 @@ export function ReportProvider({ children }) {
   const loadSeq = useRef(0)
   const autoRunKey = useRef('')
   const dateRef = useRef(initial.date)
-  const [view, setView] = useState(initial.view)
+  const [view, setViewState] = useState(initial.view)
+  // Compare: a module dragged to the top bar is shown beside the mismatched entries.
+  // pinned = the modules in the top bar (kept in this browser); compareKey = the one being compared.
+  const [compareKey, setCompareKey] = useState(initial.compare)
+  const [pinned, setPinned] = useState(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('brm-pinned') || 'null')
+      return Array.isArray(saved) ? saved.filter(key => NAV.some(n => n.key === key && !n.home)) : []
+    } catch { return [] }
+  })
+  useEffect(() => { try { window.localStorage.setItem('brm-pinned', JSON.stringify(pinned)) } catch { /* private mode */ } }, [pinned])
+  // Opening a module on its own leaves the compare view.
+  const setView = useCallback(key => { setCompareKey(''); setViewState(key) }, [])
+  const pinModule = useCallback(key => {
+    if (!NAV.some(n => n.key === key && !n.home)) return
+    setPinned(list => (list.includes(key) ? list : [...list, key]))
+    setCompareKey(key)
+    setViewState('mismatch')
+  }, [])
+  const unpinModule = useCallback(key => {
+    setPinned(list => list.filter(item => item !== key))
+    setCompareKey(current => (current === key ? '' : current))
+  }, [])
+  const openCompare = useCallback(key => { setViewState('mismatch'); setCompareKey(key) }, [])
   const [uploadLog, setUploadLog] = useState([]) // result of each dropped file: { id, name, status, message }
   // Bumped after anything that changes stored uploads or reports (upload batch, delete, reconcile).
   // The upload tracker and the uploaded-files list reload on it, once per change.
@@ -296,10 +320,11 @@ export function ReportProvider({ children }) {
       const url = new URL(window.location.href)
       url.searchParams.set('date', reportDate)
       url.searchParams.set('view', view)
+      if (compareKey) url.searchParams.set('compare', compareKey); else url.searchParams.delete('compare')
       url.searchParams.delete('scope')
       window.history.replaceState(null, '', url)
     } catch { /* non-browser environments */ }
-  }, [reportDate, view])
+  }, [reportDate, view, compareKey])
 
   // A file dropped outside the drop zone must not make the browser navigate away.
   useEffect(() => {
@@ -486,6 +511,8 @@ export function ReportProvider({ children }) {
     loadAllCarry(true)
     setUploading(false)
     bumpData()
+    // After an upload the page shows what did not match the bank statement.
+    if (!compareKey) setViewState('mismatch')
     if (dateRef.current === reportDate) await loadDate(reportDate)
   }
 
@@ -591,7 +618,7 @@ export function ReportProvider({ children }) {
         setMessage(`${options.auto ? `Rerun ran automatically for ${formatDay(runDay, false)} after the upload` : 'Rerun complete'}: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (food collection ${nCollection}, receipt ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (food collection ${leftCollection}, receipt ${leftCigarette}).`)
       } else {
         setMessage(`Reconciliation completed and saved for ${formatDay(runDay, false)}.`)
-        if (!options.auto) setView('collection')
+        if (!options.auto && !compareKey) setViewState('mismatch')
       }
     } catch (err) {
       setError(err?.message || (isRerun ? 'Rerun failed' : 'Reconciliation failed'))
@@ -1005,6 +1032,12 @@ export function ReportProvider({ children }) {
     dateRef,
     view,
     setView,
+    compareKey,
+    pinned,
+    pinModule,
+    unpinModule,
+    openCompare,
+    setCompareKey,
     uploadLog,
     setUploadLog,
     uploadedFiles,

@@ -9,7 +9,8 @@ const monthStart = iso => {
   return new Date(year, month - 1, 1)
 }
 
-export default function DateFilter({ date, onChange, dates }) {
+// compact: only ‹ date › Today (the simple page header); the full control also lists the saved dates.
+export default function DateFilter({ date, onChange, dates = [], compact = false }) {
   const today = todayIso()
   const [open, setOpen] = useState(false)
   const [shownMonth, setShownMonth] = useState(() => monthStart(date))
@@ -94,12 +95,12 @@ export default function DateFilter({ date, onChange, dates }) {
           </div>
         </div>}
       </div>
-      <select className="date-saved" value="" onChange={e => e.target.value && onChange(e.target.value)} aria-label="Jump to a saved date" disabled={!dates.length}>
+      {!compact && <select className="date-saved" value="" onChange={e => e.target.value && onChange(e.target.value)} aria-label="Jump to a saved date" disabled={!dates.length}>
         <option value="">{dates.length ? `Saved dates (${dates.length})` : 'No saved dates yet'}</option>
         {dates.map(d => (
           <option key={d.date} value={d.date}>{formatDay(d.date, false)} · {d.uploads} file{d.uploads === 1 ? '' : 's'}{d.has_report ? ' · report' : ''}</option>
         ))}
-      </select>
+      </select>}
     </div>
   )
 }

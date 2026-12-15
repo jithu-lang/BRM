@@ -383,3 +383,97 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 .ui .filter-fields .filter-field, .ui .filter-fields .filter-field.global-location { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 6px; }
 .ui .filter-fields .date-filter { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0; }
 .ui .filter-fields .filter-search { margin-left: auto; }
+
+/* =========================================================================================
+   Simple layout: compare tray (top bar), draggable rail, mismatched entries, compare boxes
+   ========================================================================================= */
+.ui .compare-tray { justify-self: center; display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 56px; overflow-x: auto; scrollbar-width: none; padding: 5px; background: #eceee9; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s, background .15s; }
+.ui .compare-tray::-webkit-scrollbar { display: none; }
+.ui .compare-tray.drop-over { background: #f6fbd6; box-shadow: inset 0 0 0 2px #c9db3c, 0 0 0 6px rgba(227, 243, 92, .35); }
+.ui .compare-tray .top-pill { gap: 8px; }
+.ui .tray-chip { flex: 0 0 auto; display: inline-flex; align-items: center; border-radius: 999px; background: rgba(255, 255, 255, .8); box-shadow: var(--shadow-soft); }
+.ui .tray-chip.active { background: #4a4f4c; }
+.ui .tray-open { width: auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; padding: 10px 6px 10px 16px; border: 0; background: none; color: var(--ink); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ui .tray-chip.active .tray-open { color: #fff; }
+.ui .tray-vs { color: var(--brand-2); font-weight: 800; }
+.ui .tray-chip.active .tray-vs { color: var(--lime); }
+.ui .tray-remove { width: 30px; min-width: 0; height: 30px; margin-right: 5px; padding: 0; border: 0; border-radius: 50%; background: rgba(17, 21, 19, .06); color: var(--ink-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.ui .tray-chip.active .tray-remove { background: rgba(255, 255, 255, .16); color: #fff; }
+.ui .tray-hint { flex: 0 0 auto; padding: 0 14px; font-size: 12.5px; color: var(--muted); white-space: nowrap; border-left: 1px dashed #c6ccc8; margin-left: 4px; }
+.ui .lime-btn { width: auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--lime); color: var(--lime-ink); font-size: 14.5px; font-weight: 800; cursor: pointer; box-shadow: 0 6px 16px rgba(190, 210, 40, .35); }
+.ui .lime-btn:hover:not(:disabled) { background: #d8ea45; }
+.ui .lime-btn:disabled { opacity: .6; cursor: default; }
+.ui .rail-btn[draggable='true'] { cursor: grab; }
+.ui .rail-btn[draggable='true']:active { cursor: grabbing; }
+.ui .rail-btn.comparing { box-shadow: 0 0 0 3px var(--lime); }
+.ui .rail-count { position: absolute; top: -3px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--white); color: var(--ink-2); box-shadow: var(--shadow-soft); font-size: 10.5px; font-style: normal; font-weight: 800; display: grid; place-items: center; }
+.ui .simple-header { align-items: center; margin-bottom: 18px; }
+.ui .simple-header h1 { font-size: clamp(30px, 3vw, 44px); }
+.ui .simple-header .header-right { gap: 10px; }
+.ui .simple-header .date-filter { gap: 8px; }
+.ui .location-pill { position: relative; }
+.ui .location-pill select { appearance: none; -webkit-appearance: none; min-width: 150px; padding: 0 22px 0 2px; border: 0; background: transparent; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; outline: none; }
+.ui .location-pill.active { box-shadow: 0 0 0 2px var(--brand-2), var(--shadow-soft); }
+.ui .range-tag { padding: 9px 14px; border-radius: 999px; background: #eaf0ff; color: #23479b; font-size: 13px; font-weight: 700; }
+
+/* Compare: two boxes side by side */
+.ui .compare-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.ui .compare-box { border-radius: var(--radius-xl); background: var(--green-card); padding: 12px; min-width: 0; }
+.ui .compare-box.questions { background: var(--pink-card); }
+.ui .compare-box-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px 10px; font-size: 15px; font-weight: 700; }
+.ui .compare-box-head > span { display: inline-flex; align-items: center; gap: 8px; }
+.ui .compare-scroll { max-height: calc(100vh - 230px); overflow: auto; border-radius: 22px; }
+.ui .compare-scroll > .panel, .ui .compare-scroll .panel, .ui .compare-scroll .results-overview { margin-bottom: 12px; padding: 16px; background: transparent; }
+.ui .compare-scroll .register-heading h2 { font-size: 22px; }
+.ui .compare-scroll .results-overview { display: none; }
+@media (max-width: 1200px) { .ui .compare-grid { grid-template-columns: 1fr; } .ui .compare-scroll { max-height: none; } }
+
+/* Mismatched entries */
+.ui .mismatch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.ui .mismatch-head h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.ui .title-count { color: #b4475b; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; font-weight: 600; }
+.ui .mismatch-head .helper { margin: 6px 0 0; font-size: 13.5px; color: var(--ink-2); opacity: .8; }
+.ui .mismatch-search { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px; border-radius: 999px; background: var(--white); box-shadow: var(--shadow-soft); color: var(--muted); }
+.ui .mismatch-search input { border: 0; outline: none; background: transparent; font-size: 14px; width: 220px; }
+.ui .mismatch-sources { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ui .source-chip { width: auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 16px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .7); color: var(--ink-2); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ui .source-chip span { min-width: 26px; padding: 3px 8px; border-radius: 999px; background: rgba(17, 21, 19, .07); font-size: 12px; font-weight: 800; text-align: center; }
+.ui .source-chip.active { background: #4a4f4c; color: #fff; }
+.ui .source-chip.active span { background: rgba(255, 255, 255, .2); }
+.ui .mismatch-total { margin-left: auto; font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
+.ui .mismatch-list { display: flex; flex-direction: column; gap: 10px; }
+.ui .mismatch-row { display: grid; grid-template-columns: 110px minmax(170px, 1.3fr) 170px minmax(220px, 1.7fr) 130px 44px; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 20px; background: rgba(255, 255, 255, .86); }
+.ui .mismatch-panel.compact .mismatch-row { grid-template-columns: 96px minmax(140px, 1.2fr) minmax(170px, 1.5fr) 112px 40px; gap: 10px; padding: 12px 14px; }
+.ui .mismatch-header { background: transparent; padding-top: 0; padding-bottom: 0; color: #5d6662; font-size: 12.5px; font-weight: 600; }
+.ui .mismatch-row.pending { background: #fff8d9; box-shadow: inset 4px 0 0 #d8ea45; }
+.ui .mismatch-row .num { text-align: right; }
+.ui .m-date { font-size: 13.5px; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
+.ui .m-date small { font-size: 11px; color: var(--muted); }
+.ui .m-party { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ui .m-party > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.ui .m-party b { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui .m-party small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui .party-icon { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #fdebe3; color: #c8643a; }
+.ui .m-ref { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.ui .reason-chip { max-width: 100%; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.35; }
+.ui .reason-chip.bad { background: var(--bad-bg); color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad-line); }
+.ui .reason-chip.warn { background: var(--warn-bg); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.ui .m-amount { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ui .mismatch-clear { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 20px; border-radius: 22px; background: rgba(255, 255, 255, .7); text-align: center; }
+.ui .mismatch-clear strong { font-size: 16px; }
+.ui .clear-icon { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); font-size: 24px; font-weight: 800; }
+.ui .inline-action { margin-left: 12px; padding: 7px 16px; }
+.ui .upload-hero { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 56px 28px; text-align: center; background: var(--teal-card); border: 2px dashed rgba(47, 125, 95, .25); }
+.ui .upload-hero h2 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.ui .upload-hero p { margin: 0; max-width: 720px; color: var(--ink-2); font-size: 15px; line-height: 1.55; }
+.ui .hero-icon { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: var(--white); color: var(--brand); box-shadow: var(--shadow-soft); }
+@media (max-width: 900px) {
+  .ui .mismatch-row, .ui .mismatch-panel.compact .mismatch-row { grid-template-columns: 1fr 1fr; }
+  .ui .mismatch-header { display: none; }
+}
+
+/* Rail expanded on hover (labels shown): the count badge sits at the end of the row */
+.ui .rail:hover .rail-count, .ui .rail:focus-within .rail-count { position: static; margin-left: auto; }
+.ui .rail-btn.comparing .rail-label::after { content: ' · in top bar'; font-weight: 500; color: var(--muted); }
+.ui .rail:hover .rail-btn .rail-label, .ui .rail:focus-within .rail-btn .rail-label { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.ui .rail-btn svg { flex: 0 0 auto; }

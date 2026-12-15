@@ -7,7 +7,8 @@ import { useReport } from '../../app/ReportProvider'
 // for the selected report date, or for every date of the global date range (each row then keeps
 // its report_date). Follows the global location. Reloads when the date(s), location or that
 // document change.
-export function useBankEntries(bank, kind) {
+// enabled = false: nothing is requested (e.g. no such document uploaded).
+export function useBankEntries(bank, kind, enabled = true) {
   const reportDate = useContext(DateCtx)
   const { uploadedFiles, selectedLocation, rangeActive, rangeDates, dataVersion } = useReport()
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
@@ -17,7 +18,7 @@ export function useBankEntries(bank, kind) {
   const [state, setState] = useState({ data: null, loading: false, error: '' })
 
   useEffect(() => {
-    if (!bank) return undefined
+    if (!bank || !enabled) { setState({ data: null, loading: false, error: '' }); return undefined }
     let alive = true
     setState(prev => ({ ...prev, loading: true, error: '' }))
     const load = day => {
@@ -34,7 +35,7 @@ export function useBankEntries(bank, kind) {
       .then(results => { if (alive) setState({ data: results.length === 1 ? results[0].data : mergeEntries(results), loading: false, error: '' }) })
       .catch(err => { if (alive) setState({ data: null, loading: false, error: err?.message || 'Could not load the entries.' }) })
     return () => { alive = false }
-  }, [bank, kind, daysKey, uploadId, selectedLocation, dataVersion])
+  }, [bank, kind, daysKey, uploadId, selectedLocation, dataVersion, enabled])
 
   return state
 }

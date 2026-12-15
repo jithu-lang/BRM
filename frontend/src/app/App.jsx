@@ -4,6 +4,7 @@ import CollectionPage from '../modules/collection/CollectionPage'
 import ReceiptPage from '../modules/receipt/ReceiptPage'
 import TallyPage from '../modules/tally/TallyPage'
 import SameRemarksPage from '../modules/remarks/SameRemarksPage'
+import MismatchPage from '../modules/mismatch/MismatchPage'
 import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
 import GlobalBar, { openFind } from '../components/GlobalBar'
@@ -19,11 +20,10 @@ import UsersPage from '../modules/users/UsersPage'
 import { DateCtx } from './DateContext'
 import { DATELESS_VIEWS, NAV } from './constants'
 import { ReportProvider, useReport } from './ReportProvider'
-import { formatDay, formatStamp } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 
 // Pages that render without a saved report (their TMB / HDFC tables do not need one).
-const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt', 'tally', 'remarks'])
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt', 'tally', 'remarks', 'mismatch'])
 
 export default function App() {
   return (
@@ -35,15 +35,75 @@ export default function App() {
 
 const ROLE_LABELS = { salesperson: 'Salesperson', manager: 'Manager', admin: 'Administrator' }
 
-// Top navigation: the working modules as pills (short names). Admin pages live in the rail and the
-// account menu. Breadcrumb groups follow the same split.
-const TOP_LABELS = {
-  upload: 'Uploads', collection: 'Collections', receipt: 'Receipts', bank: 'Bank Statement', tally: 'Tally',
-  remarks: 'Same Remarks', partial: 'Partially Paid', excess: 'Excess',
+// One module's page (used full width, and as the left box of the compare view).
+function ModuleView({ moduleKey }) {
+  const { can } = useAuth()
+  const { result, restoring, rangeLoading, dateScoped, goUpload } = useReport()
+  const needsReport = !PAGES_WITHOUT_REPORT.has(moduleKey) && !['upload', 'audit', 'users', 'account'].includes(moduleKey)
+  if (needsReport && dateScoped !== false && !result) {
+    return restoring || rangeLoading
+      ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section>
+      : <NoResult onGo={goUpload} />
+  }
+  switch (moduleKey) {
+    case 'upload': return <UploadPage />
+    case 'collection': return <CollectionPage />
+    case 'receipt': return <ReceiptPage />
+    case 'tally': return <TallyPage />
+    case 'remarks': return <SameRemarksPage />
+    case 'bank': return <BankPage />
+    case 'partial': return <PartialPage />
+    case 'excess': return <ExcessPage />
+    case 'audit': return can.admin ? <AuditPage /> : null
+    case 'users': return can.admin ? <UsersPage /> : null
+    case 'account': return <AccountPage />
+    default: return <MismatchPage />
+  }
 }
-const SECTION = {
-  upload: 'Uploads', collection: 'Reconciliation', receipt: 'Reconciliation', bank: 'Reconciliation', tally: 'Reconciliation',
-  remarks: 'Reconciliation', partial: 'Exceptions', excess: 'Exceptions', audit: 'Administration', users: 'Administration', account: 'Account',
+
+// Top bar: "Mismatched entries" plus the modules dragged here from the left rail. Picking a
+// module shows it beside the mismatched entries; × takes it out of the bar.
+function CompareTray() {
+  const { view, compareKey, pinned, pinModule, unpinModule, openCompare, setView } = useReport()
+  const [over, setOver] = useState(false)
+  const accepts = e => Array.from(e.dataTransfer?.types || []).includes('text/brm-module')
+  return (
+    <nav className={`compare-tray ${over ? 'drop-over' : ''}`} aria-label="Compare"
+      onDragOver={e => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => { if (!accepts(e)) return; e.preventDefault(); setOver(false); pinModule(e.dataTransfer.getData('text/brm-module')) }}>
+      <button type="button" className={`top-pill ${view === 'mismatch' && !compareKey ? 'active' : ''}`} onClick={() => setView('mismatch')}>
+        <Icon name="layers" size={16} /> Mismatched
+      </button>
+      {pinned.map(key => {
+        const item = NAV.find(n => n.key === key)
+        if (!item) return null
+        return (
+          <span key={key} className={`tray-chip ${compareKey === key ? 'active' : ''}`}>
+            <button type="button" className="tray-open" onClick={() => openCompare(key)} title={`Compare ${item.label} with the mismatched entries`}>
+              <Icon name={MODULE_ICONS[key]} size={16} /> {item.label} <span className="tray-vs">⇄</span>
+            </button>
+            <button type="button" className="tray-remove" aria-label={`Remove ${item.label} from the top bar`} onClick={() => unpinModule(key)}>×</button>
+          </span>
+        )
+      })}
+      <span className="tray-hint">{pinned.length ? 'Drop more modules here' : 'Drag a module here (e.g. Bank Statement) to compare'}</span>
+    </nav>
+  )
+}
+
+// Upload from anywhere: the files are compared with the bank statement, then the mismatches show.
+function TopUpload() {
+  const { processFiles, uploading, busy } = useReport()
+  const input = useRef(null)
+  return (
+    <>
+      <input ref={input} type="file" multiple accept=".csv,.xlsx,.xls" hidden onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; if (files.length) processFiles(files) }} />
+      <button type="button" className="lime-btn top-upload" disabled={uploading || busy} onClick={() => input.current?.click()} title="Upload account book / ERP files and bank statements">
+        <Icon name="upload" size={18} /> {uploading ? 'Uploading…' : 'Upload'}
+      </button>
+    </>
+  )
 }
 
 // Avatar menu: who is signed in, account / admin pages, sign out.
@@ -125,7 +185,6 @@ function Shell() {
     reportDate,
     dates,
     restoring,
-    reconciledAt,
     view,
     setView,
     uploading,
@@ -145,10 +204,11 @@ function Shell() {
     counts,
     rangeActive,
     rangeDates,
-    rangeLoading,
     selectedLocation,
     effectiveEdits,
-    goUpload,
+    compareKey,
+    locations,
+    setSelectedLocation,
     dateScoped,
     missingRoles,
     ownFileMissing,
@@ -163,19 +223,13 @@ function Shell() {
     <DateCtx.Provider value={reportDate}>
     <div className="ui app-frame">
       <header className="topbar">
-        <button type="button" className="brand" onClick={() => setView('upload')} aria-label="Avensons Bank Reconciliation — Uploads">
+        <button type="button" className="brand" onClick={() => setView('mismatch')} aria-label="Avensons Bank Reconciliation — mismatched entries">
           <span className="brand-logo" aria-hidden="true"><i /><i /></span>
           <span className="brand-text"><strong>AVENSONS</strong><span>Bank Reconciliation</span></span>
         </button>
-        <nav className="top-nav" aria-label="Modules">
-          {NAV.filter(item => TOP_LABELS[item.key]).map(item => (
-            <button key={item.key} type="button" className={`top-pill ${view === item.key ? 'active' : ''}`} aria-current={view === item.key ? 'page' : undefined} onClick={() => setView(item.key)}>
-              {TOP_LABELS[item.key]}
-              {counts[item.key] !== undefined && counts[item.key] !== null && <span className="pill-count">{counts[item.key].toLocaleString('en-IN')}</span>}
-            </button>
-          ))}
-        </nav>
+        <CompareTray />
         <div className="top-actions">
+          {can.edit && <TopUpload />}
           <button type="button" className="round-btn" aria-label="Search this page (Ctrl+F)" title="Search (Ctrl+F)" onClick={openFind}><Icon name="search" /></button>
           <Notifications uploadedCount={uploadedCount} effectiveEdits={effectiveEdits} message={message} error={error} setView={setView} />
           <AccountMenu user={user} can={can} setView={setView} logout={logout} />
@@ -183,13 +237,17 @@ function Shell() {
       </header>
 
       <div className="frame-body">
-        <aside className="rail" aria-label="Modules">
-          {NAV.filter(item => !item.hidden && (!item.admin || can.admin)).map(item => (
-            <button key={item.key} type="button" className={`rail-btn ${view === item.key ? 'active' : ''}`} onClick={() => setView(item.key)}
-              title={item.label} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined}>
+        <aside className="rail" aria-label="Modules — drag one to the top bar to compare it with the mismatched entries">
+          {NAV.filter(item => !item.hidden && !item.home && (!item.admin || can.admin)).map(item => (
+            <button key={item.key} type="button" draggable
+              className={`rail-btn ${view === item.key && !compareKey ? 'active' : ''} ${compareKey === item.key ? 'comparing' : ''}`}
+              onClick={() => setView(item.key)}
+              onDragStart={e => { e.dataTransfer.setData('text/brm-module', item.key); e.dataTransfer.effectAllowed = 'copy' }}
+              title={`${item.label} — click to open, drag to the top bar to compare`} aria-label={item.label}
+              aria-current={view === item.key && !compareKey ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
               <span className="rail-label">{item.label}</span>
-              {item.key === 'carry' && counts.carry > 0 && <i className="rail-dot" />}
+              {counts[item.key] ? <i className="rail-count">{counts[item.key] > 99 ? '99+' : counts[item.key]}</i> : null}
             </button>
           ))}
           <span className="rail-spacer" />
@@ -198,74 +256,58 @@ function Shell() {
         </aside>
 
       <main className="page">
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <button type="button" onClick={() => setView('upload')} aria-label="Home"><Icon name="home" size={16} /></button>
-          <Icon name="chevronRight" size={14} />
-          <span>{SECTION[view] || 'Reconciliation'}</span>
-          <Icon name="chevronRight" size={14} />
-          <span aria-current="page">{NAV.find(n => n.key === view)?.label}</span>
-        </nav>
-        <header className="header">
+        <header className="header simple-header">
           <div className="header-copy">
-            <h1>{NAV.find(n => n.key === view)?.label}</h1>
-            <p className="subtitle">{SUBTITLES[view] ? SUBTITLES[view] : 'Results of the latest reconciliation run.'}</p>
+            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ Mismatched` : NAV.find(n => n.key === view)?.label}</h1>
+            {view !== 'mismatch' && !compareKey && <p className="subtitle">{SUBTITLES[view] || ''}</p>}
           </div>
           {!adminView && (
             <div className="header-right">
-              <div className={`page-date ${rangeActive ? 'range' : ''}`} aria-live="polite">
-                <span className="page-date-day">
-                  {rangeActive ? `${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}` : formatDay(reportDate)}
-                </span>
-                <span className="page-date-meta">
-                  {rangeActive
-                    ? (rangeLoading ? 'Loading the selected dates…' : `${rangeDates.length} report dates together`)
-                    : restoring ? 'Loading saved data…' : result ? `Report saved${reconciledAt ? ` · reconciled ${formatStamp(reconciledAt)}` : ''}` : uploadedCount ? 'Uploads stored · not reconciled yet' : 'No uploads for this date'}
-                  {selectedLocation ? ` · ${selectedLocation} only` : ''}
-                </span>
-              </div>
-              <div className={`upload-counter ${allFilesUploaded ? 'complete' : ''}`}>{uploadedCount} / 4 files ready</div>
+              <DateFilter date={reportDate} onChange={changeDate} dates={dates} compact />
+              {locations.length > 0 && (
+                <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
+                  <Icon name="pin" size={17} />
+                  <select value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)} aria-label="Location">
+                    <option value="">All locations</option>
+                    {locations.map(name => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                  <Icon name="chevron" size={16} className="pill-caret" />
+                </label>
+              )}
+              {rangeActive && <span className="range-tag">{rangeDates.length} dates</span>}
             </div>
           )}
         </header>
+        <GlobalBar minimal />
 
-        {!adminView && (
-          <GlobalBar showDates={view !== 'upload'}
-            dateControl={<DateFilter date={reportDate} onChange={changeDate} dates={dates} />} />
-        )}
-
-        {!rangeActive && reportStale && dateScoped && !uploading && !busy && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
-
-        {dateScoped && result && !restoring && ownFileMissing && (
-          <div className="notice warn">No {ownFileMissing} has been uploaded for this date, so this module is empty. Upload it on the Upload Files page.</div>
-        )}
-        {dateScoped && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
-          <div className="notice warn">Showing the files uploaded so far. Waiting for: {(result.pending?.missing_labels || []).join(', ')}. Entries that need {(result.pending?.missing_labels || []).length === 1 ? 'it' : 'them'} show as Pending until {(result.pending?.missing_labels || []).length === 1 ? 'it is' : 'they are'} uploaded.</div>
-        )}
-
+        {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'mismatch' && !compareKey && <div className="notice warn">The saved report was built from different files than the ones now stored for this date. Drop the files again to rebuild it.</div>}
         {message && <div className="notice success">{message}</div>}
         {error && <div className="notice error">{error}</div>}
-        {view === 'upload' && <UploadPage />}
 
-        {/* Bank Statement and Receipt Details also show the TMB / HDFC documents, which need no report. */}
-        {dateScoped && !PAGES_WITHOUT_REPORT.has(view) && !result && (restoring || rangeLoading ? <section className="panel empty-state"><p className="helper">Loading saved report…</p></section> : <NoResult onGo={goUpload} />)}
-
-        {view === 'collection' && result && <CollectionPage />}
-
-        {view === 'receipt' && <ReceiptPage />}
-        {view === 'tally' && <TallyPage />}
-        {view === 'remarks' && <SameRemarksPage />}
-
-        {view === 'bank' && <BankPage />}
-
-        {view === 'partial' && result && <PartialPage />}
-
-        {view === 'excess' && result && <ExcessPage />}
-
-        {view === 'audit' && can.admin && <AuditPage />}
-
-        {view === 'users' && can.admin && <UsersPage />}
-
-        {view === 'account' && <AccountPage />}
+        {compareKey ? (
+          <div className="compare-grid">
+            <section className="compare-box" aria-label={NAV.find(n => n.key === compareKey)?.label}>
+              <div className="compare-box-head">
+                <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
+                <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
+              </div>
+              <div className="compare-scroll"><ModuleView moduleKey={compareKey} /></div>
+            </section>
+            <section className="compare-box questions" aria-label="Mismatched entries">
+              <div className="compare-scroll"><MismatchPage compact /></div>
+            </section>
+          </div>
+        ) : view === 'mismatch' ? <MismatchPage /> : (
+          <>
+            {dateScoped && result && !restoring && ownFileMissing && (
+              <div className="notice warn">No {ownFileMissing} has been uploaded for this date, so this module is empty. Upload it on the Upload Files page.</div>
+            )}
+            {dateScoped && result && !restoring && !ownFileMissing && missingRoles.length > 0 && (
+              <div className="notice warn">Showing the files uploaded so far. Waiting for: {(result.pending?.missing_labels || []).join(', ')}.</div>
+            )}
+            <ModuleView moduleKey={view} />
+          </>
+        )}
 
         {editing && <EditEntryDialog row={editing} error={editError} onApply={stageEdit} onClose={() => { setEditing(null); setEditError('') }} />}
         <PendingChangesPopup />

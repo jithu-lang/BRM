@@ -29,6 +29,7 @@ export const UPLOAD_TYPES = [
 
 // `admin: true` items are shown to admins only; `account` is reached from the sidebar footer.
 export const NAV = [
+  { key: 'mismatch', label: 'Mismatched Entries', icon: '!', home: true },
   { key: 'upload', label: 'Upload Files', icon: '↑' },
   { key: 'collection', label: 'Food Collection Details', icon: '▤' },
   { key: 'receipt', label: 'Receipt Details', icon: '▧' },

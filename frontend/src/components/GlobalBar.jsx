@@ -13,7 +13,8 @@ export function openFind() { window.dispatchEvent(new window.CustomEvent('brm-op
 //   Report date  the date being viewed (‹ › Today, saved dates)
 //   Date range   several report dates viewed together (a From–To range or individually picked dates)
 // Search (top bar button or Ctrl+F) opens the find bar under this card.
-export default function GlobalBar({ showDates = true, dateControl = null }) {
+// minimal: no filtering card, only the find bar (opened by the top bar's search button or Ctrl+F).
+export default function GlobalBar({ showDates = true, dateControl = null, minimal = false }) {
   const { locations, selectedLocation, setSelectedLocation } = useReport()
   const [findOpen, setFindOpen] = useState(false)
 
@@ -30,6 +31,7 @@ export default function GlobalBar({ showDates = true, dateControl = null }) {
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('brm-open-find', open) }
   }, [])
 
+  if (minimal) return findOpen ? <FindBar onClose={() => setFindOpen(false)} /> : null
   return (
     <>
       <section className="filter-card global-bar" aria-label="Filtering">
