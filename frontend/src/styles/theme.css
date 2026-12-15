@@ -477,3 +477,9 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 .ui .rail-btn.comparing .rail-label::after { content: ' · in top bar'; font-weight: 500; color: var(--muted); }
 .ui .rail:hover .rail-btn .rail-label, .ui .rail:focus-within .rail-btn .rail-label { flex: 1; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .ui .rail-btn svg { flex: 0 0 auto; }
+
+/* Status column beside edit / delete (Statement of Account, bank statement, Tally) */
+.ui .status-badge { white-space: nowrap; }
+.ui .bill-table.tally-table th:nth-child(6), .ui .bill-table.tally-table td:nth-child(6) { width: 130px; padding-left: 8px; padding-right: 8px; }
+.ui .bill-table.tally-table-admin th:nth-child(7), .ui .bill-table.tally-table-admin td:nth-child(7),
+.ui .bill-table.tally-table-admin th:nth-child(8), .ui .bill-table.tally-table-admin td:nth-child(8) { width: 56px; padding-left: 8px; padding-right: 8px; }

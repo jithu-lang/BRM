@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
@@ -7,7 +6,8 @@ import ModuleHeader from '../../components/ModuleHeader'
 import Stats from '../../components/Stats'
 import DataTable from '../../components/DataTable'
 import { RefGlow } from '../../components/cells'
-import { brtLabel, display, formatAmount, formatPlain, has } from '../../lib/format'
+import { display, formatAmount, formatPlain } from '../../lib/format'
+import { statusColumn } from '../../components/StatusColumn'
 import { formatDay } from '../../lib/dates'
 
 const TONE = {
@@ -366,6 +366,9 @@ export default function TallyPage() {
         },
       },
     ]
+
+    // Status beside edit / delete: Matched / Amount matched / Unmatched.
+    dataColumns.push(statusColumn(row => row.match?.status, row => row.match?.reason))
 
     if (can?.admin) {
       dataColumns.push(

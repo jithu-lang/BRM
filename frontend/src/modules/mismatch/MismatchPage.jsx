@@ -114,6 +114,7 @@ function useMismatches() {
         const m = row.match
         if (!m) return
         if (m.status === 'Matched') { matched += 1; return }
+        if (m.status === 'Out of scope') return // RE vouchers are not compared
         const values = row.values || {}
         const editable = { ...row, row_id: row.id, source_role: `${bank}_receipt` }
         list.push({

@@ -7,8 +7,8 @@ import './styles/style.css'
 import './styles/theme.css'
 
 function Root() {
-  const { status } = useAuth()
-  if (status === 'loading') return <div className="login-shell"><p className="helper">Loading…</p></div>
+  const { status, notice } = useAuth()
+  if (status === 'loading') return <div className="login-shell"><p className="helper">{notice || 'Loading…'}</p></div>
   return status === 'signedIn' ? <App /> : <LoginPage />
 }
 

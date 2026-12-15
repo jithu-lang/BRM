@@ -30,5 +30,5 @@ def bank_entries(
     """kind=receipt: Statement of Account (receipts); kind=statement: bank statement."""
     day = parse_report_date(date)
     location = (location or "").strip()
-    key = f"bank-entries:{bank}:{kind}:{day}:{location or 'all'}"
+    key = f"bank-entries:v2:{bank}:{kind}:{day}:{location or 'all'}"
     return cached_json(request, key, lambda: service.entries(db, day, bank, kind, location or None))

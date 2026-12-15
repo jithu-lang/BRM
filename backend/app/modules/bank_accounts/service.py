@@ -68,13 +68,19 @@ def _match_status(db, bank: str, day: date, rows: list, location: str | None = N
         for row in rows
     ]
     bank_rows = _bank_rows_around(db, bank, day, location) if soa else []
-    results = matching.match_entries(soa, bank_rows) if bank_rows else {
-        entry.id: {"status": matching.NOT_MATCHED, "rule": matching.rule_for(entry.voucher_number)[1]["label"],
-                   "reference": matching.reference_of(entry) or None, "compared_with": None,
-                   "reason": "No bank statement of this bank uploaded for these dates.", "bank": None}
-        for entry in soa
-    }
-    summary = {status: 0 for status in (matching.MATCHED, matching.AMOUNT_ONLY, matching.NOT_MATCHED)}
+    if bank_rows:
+        results = matching.match_entries(soa, bank_rows)
+    else:
+        results = {}
+        for entry in soa:
+            rule = matching.rule_for(entry.voucher_number)[1]
+            out = rule.get("out_of_scope")
+            results[entry.id] = {
+                "status": matching.OUT_OF_SCOPE if out else matching.NOT_MATCHED, "rule": rule["label"],
+                "reference": None if out else (matching.reference_of(entry) or None), "compared_with": None,
+                "reason": "RE vouchers are out of scope: not compared." if out
+                else "No bank statement of this bank uploaded for these dates.", "bank": None}
+    summary = {status: 0 for status in matching.STATUSES}
     for result in results.values():
         summary[result["status"]] += 1
     summary["bank_rows_searched"] = len(bank_rows)

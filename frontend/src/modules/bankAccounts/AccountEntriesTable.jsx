@@ -12,6 +12,7 @@ import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 import { RefGlow } from '../../components/cells'
 import { PendingLine } from '../../components/PendingLine'
 import { SaveChangesButton } from '../../components/PendingChanges'
+import { statusColumn } from '../../components/StatusColumn'
 
 // Every entry of one bank's Statement of Account (kind 'receipt') or bank statement (kind 'statement')
 // for the selected date. Columns come from columns.js (the receipt layout) or the sheet itself.
@@ -67,6 +68,11 @@ export default function AccountEntriesTable({ bank, kind }) {
     return { columns: built, csvColumns: csv }
   }, [layout, data, kind])
 
+  // Status column beside edit / delete: the SOA rule result, or the bank line's reconciliation status.
+  const statusOf = useMemo(() => (kind === 'receipt'
+    ? statusColumn(r => r.match?.status, r => r.match?.reason)
+    : statusColumn(r => r.match_status)), [kind])
+
   const fileName = data?.upload?.file_name
   const summary = data?.match_summary
   return (
@@ -79,16 +85,17 @@ export default function AccountEntriesTable({ bank, kind }) {
           ['Matched', (summary.Matched || 0).toLocaleString('en-IN')],
           ['Amount matched', (summary['Amount matched'] || 0).toLocaleString('en-IN')],
           ['Not matched', (summary['Not matched'] || 0).toLocaleString('en-IN')],
+          ...(summary['Out of scope'] ? [['Out of scope (RE)', summary['Out of scope'].toLocaleString('en-IN')]] : []),
         ] : []),
         ['File', fileName || '—'],
       ]} />
       {summary && rows.length > 0 && summary.bank_rows_searched === 0 && (
-        <div className="notice warn">No {bank.toUpperCase()} bank statement is uploaded for these dates, so every entry shows Not matched.</div>
+        <div className="notice warn">No {bank.toUpperCase()} bank statement is uploaded for these dates, so every entry shows Not matched (RE vouchers stay Out of scope).</div>
       )}
       {error && <div className="notice error">{error}</div>}
       <DataTable
         key={`${role}-${columns.length}`}
-        columns={[...columns, ...(canEditHere ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
+        columns={[...columns, statusOf, ...(canEditHere ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
         actions={canEditHere && <SaveChangesButton />}
         rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
         placeholder={`Search ${label} entries…`}
@@ -100,14 +107,18 @@ export default function AccountEntriesTable({ bank, kind }) {
 }
 
 const matchTone = status => status === 'Matched' ? 'ok' : status === 'Amount matched' ? 'warn' : status === 'Not matched' ? 'bad' : 'muted'
+const bankLine = (prefix, bank, amount) => bank && `${prefix} ${bank.date || ''}${amount ? ` · ${formatPlain(amount)}` : ''}`
 
 function matchDetails(match) {
   if (!match) return []
   const bank = match.bank
   const comparedAmount = bank ? Number(match.compared_with === 'bank debit' ? bank.debit : bank.credit) : 0
+  const deposit = match.deposit // DR cheque bounce: the original deposit, besides the reject row
   return [
-    bank && `Bank ${bank.date || ''}${comparedAmount ? ` · ${formatPlain(comparedAmount)}` : ''}`,
+    bankLine(deposit ? 'Reject' : 'Bank', bank, comparedAmount),
     bank && (bank.chq_no || bank.remarks) && [bank.chq_no && `Chq ${bank.chq_no}`, bank.remarks].filter(Boolean).join(' · '),
+    deposit && bankLine('Deposit', deposit, Number(deposit.credit) || Number(deposit.debit)),
+    deposit && (deposit.chq_no || deposit.remarks) && [deposit.chq_no && `Chq ${deposit.chq_no}`, deposit.remarks].filter(Boolean).join(' · '),
     match.reason,
     !match.reason && `${match.rule} rule${match.reference ? ` · ref ${match.reference}` : ''}`,
   ].filter(Boolean)

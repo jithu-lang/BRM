@@ -1,5 +1,13 @@
-// API client: every request carries the access token; an expired token is renewed once with the
-// refresh cookie and the request is retried. When renewal fails the app returns to the sign-in page.
+// API client: every request carries the access token; an expired token is renewed with the refresh
+// cookie and the request is retried. Only a real "signed out" answer from the server (401 / 403 on
+// /api/auth/refresh) ends the session. A server that is restarting, busy (429 / 5xx) or unreachable
+// is retried and never signs anybody out.
+//
+// Several tabs of the app share one refresh cookie. Each renewal rotates that cookie, so two tabs
+// renewing at the same moment could leave the browser holding the older token, which the server
+// later treats as a copied token and ends every session. Renewals are therefore taken in turn across
+// tabs (Web Locks), and the new access token is passed to the other tabs (BroadcastChannel), which
+// then skip their own renewal. The token is also renewed shortly before it expires.
 
 function resolveApiBase() {
   const configured = import.meta.env.VITE_API_BASE_URL // '' means "same origin" (API behind the same web server)
@@ -14,61 +22,126 @@ export const API_BASE = resolveApiBase()
 
 let accessToken = null
 let refreshPromise = null
+let renewTimer = null
+let tokenExpiresAt = 0 // ms timestamp of the current access token's expiry
+let lastShared = { token: null, data: null, at: 0 } // newest token received from another tab
 const sessionEndedListeners = new Set()
+const tokenListeners = new Set()
 
-export function setAccessToken(token) { accessToken = token || null }
+const RENEW_BEFORE_EXPIRY_MS = 60 * 1000
+const REFRESH_ATTEMPTS = 5
+const channel = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new window.BroadcastChannel('brm-auth') : null
+
+export function setAccessToken(token, expiresIn) {
+  accessToken = token || null
+  scheduleRenewal(token ? expiresIn : 0)
+}
 
 export function onSessionEnded(listener) {
   sessionEndedListeners.add(listener)
   return () => sessionEndedListeners.delete(listener)
 }
 
-// One refresh at a time, shared by every request that is waiting for it.
+// Called with the refresh / login payload ({access_token, expires_in, user}) whenever this tab gets a
+// new token, also one renewed by another tab.
+export function onTokenRenewed(listener) {
+  tokenListeners.add(listener)
+  return () => tokenListeners.delete(listener)
+}
+
+function scheduleRenewal(expiresIn) {
+  if (typeof window === 'undefined') return
+  window.clearTimeout(renewTimer)
+  renewTimer = null
+  const seconds = Number(expiresIn)
+  tokenExpiresAt = seconds ? Date.now() + seconds * 1000 : 0
+  if (!seconds) return
+  const delay = Math.max(15000, seconds * 1000 - RENEW_BEFORE_EXPIRY_MS)
+  renewTimer = window.setTimeout(() => { renewTimer = null; refreshSession() }, delay)
+}
+
+function adopt(data) {
+  accessToken = data.access_token
+  scheduleRenewal(data.expires_in)
+  tokenListeners.forEach(listener => listener(data))
+}
+
+channel?.addEventListener('message', event => {
+  const msg = event.data || {}
+  if (msg.type === 'token' && msg.data?.access_token) {
+    lastShared = { token: msg.data.access_token, data: msg.data, at: Date.now() }
+    adopt(msg.data)
+  } else if (msg.type === 'signed-out') {
+    accessToken = null
+    scheduleRenewal(0)
+    sessionEndedListeners.forEach(listener => listener('elsewhere'))
+  }
+})
+
+export function announceSignedOut() {
+  channel?.postMessage({ type: 'signed-out' })
+}
+
+export function announceToken(data) {
+  if (data?.access_token) channel?.postMessage({ type: 'token', data })
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+// One POST /api/auth/refresh with retries for transient failures.
+// -> { data } renewed · { ended: true } the server says the session is over · { unreachable: true }
+async function postRefresh() {
+  for (let attempt = 0; attempt < REFRESH_ATTEMPTS; attempt += 1) {
+    let response = null
+    try {
+      response = await fetch(`${API_BASE}/api/auth/refresh`, { method: 'POST', credentials: 'include', cache: 'no-store' })
+    } catch {
+      response = null // network error / server restarting
+    }
+    if (response?.ok) return { data: await response.json() }
+    if (response && (response.status === 401 || response.status === 403)) return { ended: true }
+    if (attempt < REFRESH_ATTEMPTS - 1) await wait(response ? retryDelayMs(response, attempt) : 800 * (2 ** attempt))
+  }
+  return { unreachable: true }
+}
+
+function withLock(task) {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : null
+  return locks?.request ? locks.request('brm-auth-refresh', task) : task()
+}
+
+// One renewal at a time in this tab, and one at a time across the tabs of this browser.
+// Resolves to the payload ({access_token, expires_in, user}), or null when the session has ended.
+// When the server cannot be reached the promise resolves to { unreachable: true } (still signed in).
 export function refreshSession() {
   if (!refreshPromise) {
-    refreshPromise = (async () => {
-      const refresh = async () => {
-        for (let attempt = 0; ; attempt += 1) {
-          let response
-          try {
-            response = await fetch(`${API_BASE}/api/auth/refresh`, {
-              method: 'POST', credentials: 'include', cache: 'no-store',
-            })
-          } catch (error) {
-            if (attempt >= 3) throw error
-            await sleep(500 * (2 ** attempt))
-            continue
-          }
-
-          if (response.ok) {
-            const data = await response.json()
-            accessToken = data.access_token
-            return data
-          }
-
-          // A missing/expired refresh cookie is a real sign-out. A 429 or server/network
-          // failure is temporary and must not clear the user's session.
-          if (response.status === 401) {
-            accessToken = null
-            return null
-          }
-          if (response.status !== 429 && response.status < 500) {
-            throw new Error(`Session refresh failed (HTTP ${response.status})`)
-          }
-          if (attempt >= 3) throw new Error(`Session refresh temporarily unavailable (HTTP ${response.status})`)
-          await sleep(retryDelayMs(response, attempt))
+    const asked = Date.now()
+    refreshPromise = withLock(async () => {
+      // Another tab renewed while this one waited for the lock: use its token.
+      if (lastShared.at >= asked && lastShared.data) return { data: lastShared.data }
+      return postRefresh()
+    })
+      .then(result => {
+        if (result.data) {
+          adopt(result.data)
+          announceToken(result.data)
+          return result.data
         }
-      }
-
-      // Refresh cookies are shared between tabs. Serialize rotation where supported so tabs
-      // don't invalidate one another with simultaneous refresh requests.
-      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-        return navigator.locks.request('brm-auth-refresh', refresh)
-      }
-      return refresh()
-    })().finally(() => { refreshPromise = null })
+        if (result.ended) { accessToken = null; scheduleRenewal(0); return null }
+        return { unreachable: true }
+      })
+      .finally(() => { refreshPromise = null })
   }
   return refreshPromise
+}
+
+// Timers of hidden tabs and sleeping laptops run late: renew at once when the tab is shown again
+// and its token is about to expire (or has).
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && accessToken && tokenExpiresAt
+      && Date.now() > tokenExpiresAt - RENEW_BEFORE_EXPIRY_MS) refreshSession()
+  })
 }
 
 // ---- Throttle and retry ---------------------------------------------------------------------
@@ -157,13 +230,18 @@ export async function apiFetch(url, options = {}) {
       if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
       return fetch(url, { ...fetchOptions, cache, headers, credentials: 'include' })
     }
+    const sentWith = accessToken
     let response = await sendWithRetry(url, { ...options, onRetry }, send)
     if (response.status === 401 && !String(url).includes('/api/auth/login')) {
-      let renewed
-      try { renewed = await refreshSession() }
-      catch { return response } // transient refresh failure; leave the signed-in state intact
+      // Renewed meanwhile (another request or tab): just send it again with the new token.
+      if (accessToken && accessToken !== sentWith) return sendWithRetry(url, { ...options, onRetry }, send)
+      const renewed = await refreshSession()
+      if (renewed?.unreachable) {
+        return new window.Response(JSON.stringify({ detail: 'The server cannot be reached right now. You are still signed in — try again in a moment.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } })
+      }
       if (renewed) response = await sendWithRetry(url, { ...options, onRetry }, send)
-      else sessionEndedListeners.forEach(listener => listener())
+      else sessionEndedListeners.forEach(listener => listener('expired'))
     }
     return response
   })()
