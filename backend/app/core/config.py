@@ -69,7 +69,7 @@ class Settings:
     jwt_secret: str = field(default_factory=lambda: _str("JWT_SECRET"))
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = field(default_factory=lambda: _int("ACCESS_TOKEN_MINUTES", 15, 1))
-    refresh_token_days: int = field(default_factory=lambda: _int("REFRESH_TOKEN_DAYS", 7, 1))
+    refresh_token_days: int = field(default_factory=lambda: _int("REFRESH_TOKEN_DAYS", 30, 1))
     refresh_cookie_name: str = "brm_refresh"
     # The site is served over plain http today; set COOKIE_SECURE=true once it runs on https.
     cookie_secure: bool = field(default_factory=lambda: _bool("COOKIE_SECURE", False))

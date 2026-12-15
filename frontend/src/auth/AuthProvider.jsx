@@ -11,11 +11,19 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let alive = true
-    refreshSession().then(data => {
-      if (!alive) return
-      if (data?.user) { setUser(data.user); setStatus('signedIn') } else setStatus('signedOut')
-    })
-    return () => { alive = false }
+    let retryTimer
+    const checkSession = async () => {
+      try {
+        const data = await refreshSession()
+        if (!alive) return
+        if (data?.user) { setUser(data.user); setStatus('signedIn') } else setStatus('signedOut')
+      } catch {
+        // Keep checking during a temporary outage; a failed network request isn't a sign-out.
+        if (alive) retryTimer = setTimeout(checkSession, 10000)
+      }
+    }
+    checkSession()
+    return () => { alive = false; clearTimeout(retryTimer) }
   }, [])
 
   useEffect(() => onSessionEnded(() => {

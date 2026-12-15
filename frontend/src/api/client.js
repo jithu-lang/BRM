@@ -27,15 +27,45 @@ export function onSessionEnded(listener) {
 export function refreshSession() {
   if (!refreshPromise) {
     refreshPromise = (async () => {
-      try {
-        const response = await fetch(`${API_BASE}/api/auth/refresh`, { method: 'POST', credentials: 'include', cache: 'no-store' })
-        if (!response.ok) { accessToken = null; return null }
-        const data = await response.json()
-        accessToken = data.access_token
-        return data
-      } catch {
-        return null
+      const refresh = async () => {
+        for (let attempt = 0; ; attempt += 1) {
+          let response
+          try {
+            response = await fetch(`${API_BASE}/api/auth/refresh`, {
+              method: 'POST', credentials: 'include', cache: 'no-store',
+            })
+          } catch (error) {
+            if (attempt >= 3) throw error
+            await sleep(500 * (2 ** attempt))
+            continue
+          }
+
+          if (response.ok) {
+            const data = await response.json()
+            accessToken = data.access_token
+            return data
+          }
+
+          // A missing/expired refresh cookie is a real sign-out. A 429 or server/network
+          // failure is temporary and must not clear the user's session.
+          if (response.status === 401) {
+            accessToken = null
+            return null
+          }
+          if (response.status !== 429 && response.status < 500) {
+            throw new Error(`Session refresh failed (HTTP ${response.status})`)
+          }
+          if (attempt >= 3) throw new Error(`Session refresh temporarily unavailable (HTTP ${response.status})`)
+          await sleep(retryDelayMs(response, attempt))
+        }
       }
+
+      // Refresh cookies are shared between tabs. Serialize rotation where supported so tabs
+      // don't invalidate one another with simultaneous refresh requests.
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return navigator.locks.request('brm-auth-refresh', refresh)
+      }
+      return refresh()
     })().finally(() => { refreshPromise = null })
   }
   return refreshPromise
@@ -129,7 +159,9 @@ export async function apiFetch(url, options = {}) {
     }
     let response = await sendWithRetry(url, { ...options, onRetry }, send)
     if (response.status === 401 && !String(url).includes('/api/auth/login')) {
-      const renewed = await refreshSession()
+      let renewed
+      try { renewed = await refreshSession() }
+      catch { return response } // transient refresh failure; leave the signed-in state intact
       if (renewed) response = await sendWithRetry(url, { ...options, onRetry }, send)
       else sessionEndedListeners.forEach(listener => listener())
     }
