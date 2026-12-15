@@ -31,8 +31,10 @@ export function buildBankStatementColumns(names = []) {
   })
 
   for (const [label, pattern] of [
-    ['Debit', /^(debit( amount)?|withdrawal(s)?)$/i],
-    ['Credit', /^(credit( amount)?|deposit(s)?)$/i],
+    // HDFC exports commonly call these "Withdrawal Amt" and "Deposit Amt"
+    // (sometimes with punctuation), while TMB uses Debit and Credit.
+    ['Debit', /^(debit( amount)?|withdrawal(s)?([\s_.-]*(amt|amount))?\.?)$/i],
+    ['Credit', /^(credit( amount)?|deposit(s)?([\s_.-]*(amt|amount))?\.?)$/i],
     ['Balance', /^(closing )?balance$/i],
   ]) {
     const name = findName(pattern)

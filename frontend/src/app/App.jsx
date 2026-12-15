@@ -188,12 +188,13 @@ function Shell() {
             <button key={item.key} type="button" className={`rail-btn ${view === item.key ? 'active' : ''}`} onClick={() => setView(item.key)}
               title={item.label} aria-label={item.label} aria-current={view === item.key ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
+              <span className="rail-label">{item.label}</span>
               {item.key === 'carry' && counts.carry > 0 && <i className="rail-dot" />}
             </button>
           ))}
           <span className="rail-spacer" />
-          <div className={`rail-files ${allFilesUploaded ? 'complete' : ''}`} title={`${uploadedCount} of 4 files ready for this date`}>{uploadedCount}/4</div>
-          <button type="button" className={`rail-btn ${view === 'account' ? 'active' : ''}`} onClick={() => setView('account')} title="My account" aria-label="My account"><Icon name="settings" /></button>
+          <div className={`rail-files ${allFilesUploaded ? 'complete' : ''}`} title={`${uploadedCount} of 4 files ready for this date`}><span className="rail-files-count">{uploadedCount}/4</span><span className="rail-label">Files ready</span></div>
+          <button type="button" className={`rail-btn ${view === 'account' ? 'active' : ''}`} onClick={() => setView('account')} title="My account" aria-label="My account"><Icon name="settings" /><span className="rail-label">My account</span></button>
         </aside>
 
       <main className="page">

@@ -10,7 +10,19 @@ const REPORT_DATE_COLUMN = {
 }
 
 // Searchable / filterable / sortable table with CSV export, used by every module.
-export default function DataTable({ columns: baseColumns, rows: baseRows, csvName, csvColumns: baseCsvColumns, emptyText, minWidth, placeholder, actions, onVisibleRows, csvDate }) {
+export default function DataTable({
+  columns: baseColumns,
+  rows: baseRows,
+  csvName,
+  csvColumns: baseCsvColumns,
+  emptyText,
+  minWidth,
+  placeholder,
+  actions,
+  onVisibleRows,
+  csvDate,
+  tableClassName = '',
+}) {
   const reportDate = useContext(DateCtx)
   const report = useOptionalReport()
   const rangeDates = report?.rangeActive ? report.rangeDates : null
@@ -78,12 +90,12 @@ export default function DataTable({ columns: baseColumns, rows: baseRows, csvNam
         <button className="outline blue" onClick={exportCsv}>Export (CSV)</button>
       </div>
       <div className="table-wrap">
-        <table className="bill-table" style={minWidth ? { minWidth } : undefined}>
+        <table className={`bill-table ${tableClassName}`.trim()} style={minWidth ? { minWidth } : undefined}>
           <thead>
             <tr>
               {columns.map(c => (
                 <th key={c.key} aria-label={c.ariaLabel} className={[c.center && 'center', c.noFilter && 'narrow', c.hideHeader && 'icon-only-header'].filter(Boolean).join(' ') || undefined} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
-                  {!c.hideHeader && <div className="th-label">{c.label}{!c.noFilter && <span className="sort">{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>}
+                  {!c.hideHeader && <div className="th-label">{c.label}{!c.noFilter && <span className={`sort${sort.key === c.key ? ' active' : ''}`}>{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>}
                   {!c.noFilter && <input
                     aria-label={`Filter ${c.label}`}
                     placeholder="Filter…"

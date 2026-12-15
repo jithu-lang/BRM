@@ -100,6 +100,13 @@ async def preview_upload(file: UploadFile = File(...), report_date: str = Form(.
     try:
         documents = await run_in_threadpool(read_documents, content, name, role or None)
     except UnnamedBankStatement as exc:
+        # A Tally workbook can have a "Cheque in Hand Book" sheet whose columns
+        # overlap the bank statement detector. Identify valid Tally workbooks
+        # before surfacing the missing-bank error so the shared Upload button
+        # can route them to the Tally importer.
+        tally = await run_in_threadpool(_tally_summary, content, name)
+        if tally:
+            return tally
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
         raise HTTPException(status_code=400, detail="Could not read this file. Check its format and try again.") from None

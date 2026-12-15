@@ -69,7 +69,7 @@ def instrument_of(txn: dict) -> tuple[str, str]:
 
 
 def is_receipt(txn: dict) -> bool:
-    return "receipt" in str(txn.get("vch_type") or "").lower()
+    return str(txn.get("vch_type") or "").strip().casefold() == "receipt"
 
 
 def match_transactions(db, transactions: list[dict]) -> dict:
@@ -133,8 +133,13 @@ def match_transactions(db, transactions: list[dict]) -> dict:
             "match": {
                 "status": status, "reason": reason,
                 "bank": None if not line else {
-                    "bank": line["bank"], "date": line["date"].isoformat(), "remarks": line["remarks"],
-                    "chq_no": line["chq_no"], "credit": line["credit"], "file_name": line["file_name"],
+                    "bank_statement_id": line["id"],
+                    "bank": line["bank"],
+                    "date": line["date"].isoformat(),
+                    "remarks": line["remarks"],
+                    "chq_no": line["chq_no"],
+                    "credit": line["credit"],
+                    "file_name": line["file_name"],
                 },
                 "collection_number": link.get("collection_number"),
                 "brt": link.get("brt"),

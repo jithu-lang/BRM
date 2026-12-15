@@ -69,6 +69,24 @@ ROLE_HEADERS = {
 ROLE_HEADERS["hdfc_receipt"] = dict(ROLE_HEADERS["tmb_receipt"])
 ROLE_HEADERS["tmb_bank_statement"] = dict(ROLE_HEADERS["bank_statement"])
 ROLE_HEADERS["hdfc_bank_statement"] = dict(ROLE_HEADERS["bank_statement"])
+# Additional headings used by HDFC Excel bank statements.
+ROLE_HEADERS["hdfc_bank_statement"]["chq_no"] += [
+    "chq ref no",
+    "chq ref number",
+    "chq./ref.no.",
+]
+
+ROLE_HEADERS["hdfc_bank_statement"]["value_date"] += [
+    "value dt",
+]
+
+ROLE_HEADERS["hdfc_bank_statement"]["debit"] += [
+    "withdrawal amt",
+]
+
+ROLE_HEADERS["hdfc_bank_statement"]["credit"] += [
+    "deposit amt",
+]
 MIN_HEADER_MATCHES = {
     "bank_statement": 4,
     "collection_sheet": 10,
@@ -134,6 +152,16 @@ def matches_role(headers, role):
     normalized = {normalize_header(h) for h in headers}
     aliases = {normalize_header(alias) for names in fields.values() for alias in names}
     score = len(normalized & aliases)
+    if role == "tmb_bank_statement":
+        hdfc_only_headers = {
+            "chq ref no",
+            "chq ref number",
+            "value dt",
+            "withdrawal amt",
+            "deposit amt",
+        }
+        if normalized & hdfc_only_headers:
+            return False
     if role.endswith("_bank_statement"):
         role = "bank_statement"
     if role == "bank_statement":
