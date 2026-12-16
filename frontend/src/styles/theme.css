@@ -695,3 +695,234 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 @media (prefers-reduced-motion: reduce) {
   .ui .bill-table tbody tr:hover td, .ui .upload-history-table tbody tr:hover td, .ui .remarks-table tbody tr:hover td, .ui .entry-row:not(.entry-head):hover { transform: none; }
 }
+.ui .bank-panel-top { display: contents; }
+
+/* =========================================================================================
+   Compare view (Module ⇄ Mismatched): two equal-height boxes with one aligned header each,
+   a single tight toolbar row, and the table / list filling the rest so both bottoms line up.
+   Backgrounds and table structure are unchanged; only sizing, density and alignment.
+   ========================================================================================= */
+.ui .compare-grid { position: relative; gap: 14px; align-items: stretch; }
+.ui .compare-grid .compare-box { display: flex; flex-direction: column; height: calc(100vh - 190px); min-height: 520px; padding: 6px 8px 8px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Box header: icon badge, eyebrow + title, "Open full page" on the right */
+.ui .compare-grid .compare-box-head { flex: 0 0 auto; min-height: 46px; padding: 2px 4px 6px 4px; margin: 0 0 6px; border-bottom: 1px solid rgba(17, 21, 19, .07); }
+.ui .cb-title { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ui .cb-icon { flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: var(--white); color: var(--brand); box-shadow: var(--shadow-soft); font-style: normal; }
+.ui .cb-icon.alert { color: var(--bad); }
+.ui .cb-text { display: flex; flex-direction: column; min-width: 0; font-size: 14.5px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui .cb-text small { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .09em; }
+.ui .cb-open { width: auto; min-width: 0; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .7); color: var(--ink-2); font-size: 12px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s; }
+.ui .cb-open:hover, .ui .cb-open:focus-visible { background: var(--ink); color: #fff; outline: none; }
+
+/* The ⇄ badge sits on the seam between the two boxes, level with the headers */
+.ui .compare-vs { position: absolute; z-index: 4; top: 14px; left: 50%; transform: translateX(-50%); width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #2c302e; color: var(--lime); font-size: 13px; font-weight: 800; box-shadow: 0 0 0 4px var(--frame), 0 6px 14px rgba(17, 21, 19, .2); pointer-events: none; }
+
+/* Scroll area fills the box; a single panel inside stretches and its table / list scrolls */
+.ui .compare-grid .compare-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; border-radius: 14px; scrollbar-width: thin; }
+.ui .compare-grid .compare-scroll > .panel { flex: 0 0 auto; margin: 0 0 8px; padding: 0 2px; background: transparent; }
+.ui .compare-grid .compare-scroll > .panel:only-child { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+.ui .compare-grid .compare-scroll > .panel:only-child > * { flex: 0 0 auto; }
+.ui .compare-grid .compare-scroll > .panel:only-child > .table-wrap { flex: 1 1 auto; min-height: 140px; max-height: none; }
+.ui .compare-grid .compare-scroll > .panel:only-child > .entry-list-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ui .compare-grid .entry-list-wrap.compact .entry-list { flex: 1 1 auto; min-height: 140px; max-height: none; }
+.ui .compare-grid .notice.slim, .ui .compare-grid .notice { padding: 7px 12px; margin-bottom: 6px; font-size: 12.5px; border-radius: 12px; }
+
+/* ---- Shared toolbar row: same height (34px) in both boxes ----------------------------- */
+.ui .compare-grid .register-toolbar, .ui .compare-grid .entry-toolbar { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; margin: 0 0 6px; padding: 0; }
+.ui .compare-grid .register-search, .ui .compare-grid .entry-toolbar .mismatch-search { flex: 1 1 auto; min-width: 110px; width: auto; height: 34px; padding: 0 12px; font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--line); }
+.ui .compare-grid .mismatch-search input { width: 100%; min-width: 0; font-size: 12.5px; }
+.ui .compare-grid .register-toolbar .row-count, .ui .compare-grid .entry-total { flex: 0 0 auto; margin: 0 2px; font-size: 11.5px; white-space: nowrap; }
+.ui .compare-grid .register-toolbar .outline, .ui .compare-grid .register-toolbar button { flex: 0 0 auto; height: 30px; min-width: 0; padding: 0 11px; font-size: 12px; }
+
+/* ---- Left box: heading + account switch on one line ----------------------------------- */
+.ui .compare-grid .bank-panel-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; }
+.ui .compare-grid .compact-heading { margin: 0; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+.ui .compare-grid .compact-heading h2 { font-size: 14px; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.ui .compare-grid .date-tag { padding: 2px 8px; font-size: 11px; }
+.ui .compare-grid .info-dot { width: 17px; height: 17px; font-size: 11px; }
+.ui .compare-grid .count-pill { padding: 3px 10px; font-size: 11.5px; box-shadow: none; background: rgba(255, 255, 255, .7); }
+.ui .compare-grid .account-switch { display: inline-flex; padding: 2px; margin: 0; }
+.ui .compare-grid .mode-btn, .ui .compare-grid .scope-btn { height: 28px; padding: 0 12px; font-size: 12px; }
+
+/* ---- Left box: the bank statement table sized to the box ------------------------------ */
+.ui .compare-grid .table-wrap { border-radius: 12px; }
+.ui .compare-grid .bill-table { border-spacing: 0 3px; font-size: 12.5px; }
+.ui .compare-grid .bill-table thead th { padding: 7px 10px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; vertical-align: middle; }
+.ui .compare-grid .bill-table thead .th-label { margin: 0; gap: 4px; white-space: nowrap; color: inherit; }
+.ui .compare-grid .bill-table thead .sort { font-size: 9px; opacity: .5; }
+.ui .compare-grid .bill-table thead .sort.active { opacity: 1; color: var(--ink); }
+.ui .compare-grid .bill-table thead th input { display: none; } /* column filters stay on the full page; search covers every column here */
+.ui .compare-grid .bill-table tbody td { padding: 6px 9px; line-height: 1.35; vertical-align: middle; }
+.ui .compare-grid .bill-table tbody tr td:first-child { border-radius: 10px 0 0 10px; }
+.ui .compare-grid .bill-table tbody tr td:last-child { border-radius: 0 10px 10px 0; }
+.ui .compare-grid .bill-table tbody tr:hover td { transform: none; box-shadow: none; background: var(--white); }
+.ui .compare-grid .bill-table .cell { gap: 2px; }
+.ui .compare-grid .bill-table th.num, .ui .compare-grid .bill-table td.num { text-align: right; }
+.ui .compare-grid .bill-table th.num .th-label { justify-content: flex-end; }
+.ui .compare-grid .bill-table td.num { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ui .compare-grid .bill-table td.num .none { color: #b6bcb8; }
+
+/* Bank statement tables (reconciled, TMB, HDFC): nothing is cut off. The browser sizes each column
+   to its content: amounts and collection numbers take exactly their width on one line, remarks
+   take the rest and wrap after "/" "-" "_" (see breakable() in bankStatementColumns.jsx), the BRT
+   label sits under its collection number, and long headers wrap. */
+.ui .compare-grid .bill-table:has(th.col-collection_number) { min-width: 0 !important; width: 100%; table-layout: auto; }
+/* TMB / HDFC also carry Status, Edit and Delete: keep enough room for remarks, scroll sideways */
+.ui .compare-grid .bill-table:has(th.col-collection_number):has(th.col-match-status) { min-width: 900px !important; }
+.ui .compare-grid .bill-table:has(th.col-collection_number) .col-bank-remarks { width: 100%; min-width: 118px; }
+.ui .compare-grid .bill-table:has(th.col-collection_number) .col-edit,
+.ui .compare-grid .bill-table:has(th.col-collection_number) .col-delete { width: 1%; padding-left: 4px; padding-right: 4px; }
+.ui .compare-grid .bill-table .col-edit .icon-btn, .ui .compare-grid .bill-table .col-delete .icon-btn { width: 28px; height: 28px; }
+
+/* Headers: wrap instead of being clipped */
+.ui .compare-grid .bill-table thead th { overflow: visible; }
+.ui .compare-grid .bill-table thead .th-label { display: flex; align-items: center; white-space: normal; overflow: visible; line-height: 1.25; }
+.ui .compare-grid .bill-table th.col-collection_number .th-label { min-width: 96px; }
+
+/* Amounts: one line, right-aligned, full value */
+.ui .compare-grid .bill-table th.num, .ui .compare-grid .bill-table td.num { width: 1%; padding-left: 6px; padding-right: 7px; }
+.ui .compare-grid .bill-table td.num { font-size: 11.5px; letter-spacing: -.01em; overflow-wrap: normal; word-break: normal; }
+.ui .compare-grid .bill-table td.num .wrap { white-space: nowrap; }
+.ui .compare-grid .bill-table td.col-bank-balance { color: var(--ink-2); }
+
+/* Remarks: date, then the full remark wrapping inside its status pill */
+.ui .compare-grid .col-bank-remarks .cell { flex-direction: column; min-width: 0; }
+.ui .compare-grid .col-bank-remarks .sub { font-size: 10.5px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.ui .compare-grid .bill-table .ref-glow { max-width: 100%; min-width: 0; padding: 2px 8px 2px 7px; border-radius: 7px; gap: 6px; font-size: 11.5px; line-height: 1.4; }
+.ui .compare-grid .bill-table .ref-dot { width: 6px; height: 6px; margin-top: 5px; }
+.ui .compare-grid .col-bank-remarks .ref-glow .wrap { display: block; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: normal; }
+
+/* Collection number: full number on one line, BRT label (wrapping if long) underneath */
+.ui .compare-grid .bill-table td.col-collection_number { width: 1%; padding-left: 6px; padding-right: 8px; overflow-wrap: normal; word-break: normal; }
+.ui .compare-grid .col-collection_number .ref-body { flex-direction: column; align-items: flex-start; row-gap: 2px; }
+.ui .compare-grid .col-collection_number .ref-glow b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui .compare-grid .col-collection_number .brt { margin: 0; padding: 0 6px; font-size: 10px; white-space: normal; max-width: 150px; line-height: 1.4; }
+.ui .compare-grid .col-collection_number .tiny { font-size: 10px; max-width: 150px; white-space: normal; }
+
+/* ---- Right box: source filter as one segmented bar ----------------------------------- */
+.ui .compare-grid .compact-sources { display: flex; flex-wrap: nowrap; gap: 2px; align-self: stretch; margin: 0 0 6px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .55); overflow-x: auto; scrollbar-width: none; }
+.ui .compare-grid .compact-sources::-webkit-scrollbar { display: none; }
+.ui .compare-grid .source-chip { flex: 0 0 auto; height: 28px; padding: 0 4px 0 11px; gap: 6px; font-size: 12px; background: transparent; }
+.ui .compare-grid .source-chip:hover:not(.active) { background: rgba(255, 255, 255, .85); }
+.ui .compare-grid .source-chip.active { background: #4a4f4c; }
+.ui .compare-grid .source-chip span { min-width: 20px; padding: 2px 6px; font-size: 10.5px; }
+
+/* ---- Right box: dense entry rows, every column on one baseline ----------------------- */
+.ui .compare-grid .entry-list-wrap.compact .entry-list { gap: 3px; padding: 0 2px 4px 0; }
+.ui .compare-grid .entry-list-wrap.compact .entry-row { grid-template-columns: 78px minmax(0, 1.4fr) minmax(0, 1fr) 96px 30px; gap: 10px; padding: 7px 8px 7px 14px; border-radius: 10px; box-shadow: none; }
+.ui .compare-grid .entry-list-wrap.compact .entry-head { padding-top: 7px; padding-bottom: 7px; border-radius: 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ui .compare-grid .entry-row::before { top: 7px; bottom: 7px; width: 3px; }
+.ui .compare-grid .e-date { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ui .compare-grid .e-party { gap: 1px; }
+.ui .compare-grid .e-party b { font-size: 12.5px; }
+.ui .compare-grid .e-party small { gap: 5px; }
+.ui .compare-grid .src-tag { padding: 0 6px; font-size: 10px; line-height: 16px; }
+.ui .compare-grid .e-date small, .ui .compare-grid .e-party small, .ui .compare-grid .e-ref small { font-size: 10.5px; }
+.ui .compare-grid .e-ref { gap: 1px; }
+.ui .compare-grid .ref-pill { padding: 1px 8px 1px 7px; font-size: 11.5px; }
+.ui .compare-grid .e-amount { font-size: 13px; white-space: nowrap; }
+.ui .compare-grid .e-actions { gap: 2px; }
+.ui .compare-grid .e-actions .icon-btn { width: 26px; height: 26px; min-width: 0; padding: 0; font-size: 13px; background: transparent; }
+.ui .compare-grid .e-actions .icon-btn:hover { background: #f1f3ef; }
+.ui .compare-grid .entry-row:not(.entry-head):hover { transform: none; box-shadow: 0 4px 12px rgba(17, 21, 19, .08); }
+.ui .compare-grid .show-more { margin: 4px 0; padding: 6px 14px; font-size: 12px; }
+.ui .compare-grid .mismatch-clear { flex: 1 1 auto; justify-content: center; padding: 24px 16px; }
+
+@media (max-width: 1200px) {
+  .ui .compare-grid .compare-box { height: auto; min-height: 0; }
+  .ui .compare-grid .compare-scroll { overflow: visible; }
+  .ui .compare-grid .compare-scroll > .panel:only-child > .table-wrap { max-height: 60vh; }
+  .ui .compare-grid .entry-list-wrap.compact .entry-list { max-height: 60vh; }
+  .ui .compare-vs { display: none; }
+}
+
+/* =========================================================================================
+   Compare view, linked: summary strip, bank quick filter, likely pairs, tracing an amount
+   ========================================================================================= */
+.ui .compare-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; position: relative; }
+.ui .cs-tile { width: auto; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, .72); color: var(--ink); text-align: left; font: inherit; box-shadow: none; transition: background .15s, border-color .15s, transform .15s, box-shadow .15s; }
+.ui button.cs-tile { cursor: pointer; }
+.ui button.cs-tile:hover:not(:disabled) { background: var(--white); transform: translateY(-1px); box-shadow: 0 8px 18px rgba(17, 21, 19, .07); }
+.ui button.cs-tile:disabled { opacity: .55; cursor: default; }
+.ui .cs-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.ui .cs-text small { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.ui .cs-text strong { font-size: 19px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ui .cs-text strong em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.ui .cs-text > span { font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.ui .cs-ring { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--ok) calc(var(--pct) * 1%), var(--bad-bg) 0); }
+.ui .cs-ring b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--white); font-size: 10px; font-weight: 800; color: var(--ink-2); }
+.ui .cs-icon { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 16px; font-weight: 800; background: #eef0ec; color: var(--ink-2); }
+.ui .cs-icon.bad { background: var(--bad-bg); color: var(--bad); }
+.ui .cs-icon.ok { background: var(--ok-bg); color: var(--ok); }
+.ui .cs-icon.warn { background: #fdf3e4; color: #a25a12; }
+.ui .cs-icon.pair { background: #2c302e; color: var(--lime); }
+.ui .cs-pairs.active { background: #2c302e; border-color: #2c302e; color: #fff; }
+.ui .cs-pairs.active .cs-text small, .ui .cs-pairs.active .cs-text > span { color: rgba(255, 255, 255, .7); }
+.ui .cs-pairs.active .cs-icon.pair { background: var(--lime); color: var(--lime-ink); }
+.ui .cs-gap { color: var(--ink); }
+.ui .cs-trace { position: fixed; z-index: 80; left: 50%; bottom: 28px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; max-width: min(560px, 90%); padding: 5px 6px 5px 14px; border-radius: 999px; background: #2c302e; color: rgba(255, 255, 255, .85); font-size: 12.5px; box-shadow: 0 10px 24px rgba(17, 21, 19, .25); white-space: nowrap; animation: tip-in .15s ease-out; }
+.ui .cs-trace b { color: #fff; }
+.ui .cs-trace em { font-style: normal; color: rgba(255, 255, 255, .6); overflow: hidden; text-overflow: ellipsis; }
+.ui .cs-trace > span:not(.cs-trace-dot) { overflow: hidden; text-overflow: ellipsis; }
+.ui .cs-trace-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 0 rgba(227, 243, 92, .6); animation: trace-pulse 1.6s ease-out infinite; }
+.ui .cs-trace button { width: 24px; min-width: 0; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 11px; cursor: pointer; }
+.ui .cs-trace button:hover { background: rgba(255, 255, 255, .28); }
+@keyframes trace-pulse { 0% { box-shadow: 0 0 0 0 rgba(227, 243, 92, .6); } 100% { box-shadow: 0 0 0 9px rgba(227, 243, 92, 0); } }
+@media (max-width: 1100px) { .ui .compare-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Bank side: All / Not linked / Linked, with the hint on the right */
+.ui .bank-quick { display: flex; align-items: center; gap: 2px; margin: 0 0 6px; }
+.ui .bq-btn { width: auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 9px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.ui .bq-btn:hover:not(.active) { background: rgba(255, 255, 255, .8); }
+.ui .bq-btn i { width: 7px; height: 7px; border-radius: 50%; background: #9aa39e; }
+.ui .bq-btn.bq-open i { background: var(--bad); }
+.ui .bq-btn.bq-linked i { background: var(--ok); }
+.ui .bq-btn span { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgba(17, 21, 19, .07); font-size: 10.5px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.ui .bq-btn.active { background: var(--white); color: var(--ink); box-shadow: 0 1px 3px rgba(17, 21, 19, .1); }
+.ui .bq-hint { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Bank rows: clickable; likely pairs marked; the traced row and candidates highlighted */
+.ui .compare-grid .bill-table tr.row-clickable { cursor: pointer; }
+.ui .compare-grid .bill-table tr.row-pair td:first-child { box-shadow: inset 3px 0 0 #e0a12e; }
+.ui .compare-grid .bill-table tr.row-traced td { background: #fbfde8 !important; box-shadow: inset 0 2px 0 #c9db3c, inset 0 -2px 0 #c9db3c; }
+.ui .compare-grid .bill-table tr.row-traced td:first-child { box-shadow: inset 3px 0 0 #2c302e, inset 0 2px 0 #c9db3c, inset 0 -2px 0 #c9db3c; }
+.ui .compare-grid .bill-table tr.row-traced td:last-child { box-shadow: inset 0 2px 0 #c9db3c, inset 0 -2px 0 #c9db3c, inset -2px 0 0 #c9db3c; }
+.ui .compare-grid .bill-table tr.row-candidate td { background: #fbfde8; }
+.ui .compare-grid .bill-table tr.row-candidate td:first-child { box-shadow: inset 3px 0 0 #c9db3c; }
+.ui .compare-grid .bill-table tr.row-candidate.linked td { background: var(--row); opacity: .7; }
+
+/* Mismatched rows: amount with its bank hint; the traced entry and candidates highlighted */
+.ui .compare-grid .e-amount { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.ui .bank-hit { font-size: 10px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
+.ui .bank-hit.yes { color: #8a5a0b; }
+.ui .bank-hit.no { color: #b6bcb8; font-weight: 600; }
+.ui .compare-grid .entry-row.linkable { cursor: pointer; }
+.ui .compare-grid .entry-row.has-pair .bank-hit.yes { padding: 0 6px; border-radius: 999px; background: #fdf3e4; }
+.ui .compare-grid .entry-row.traced { background: #fbfde8; box-shadow: inset 0 0 0 2px #c9db3c; }
+.ui .compare-grid .entry-row.traced::before { background: #2c302e; opacity: 1; }
+.ui .compare-grid .entry-row.candidate { background: #fbfde8; }
+.ui .compare-grid .entry-row.candidate::before { background: #c9db3c; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .ui .cs-trace-dot, .ui .cs-trace { animation: none; } }
+.ui .compare-summary + .compare-grid .compare-box { height: calc(100vh - 262px); }
+@media (max-width: 1200px) { .ui .compare-summary + .compare-grid .compare-box { height: auto; } }
+.ui button.cs-tile.cs-pairs.active:hover:not(:disabled) { background: #3a3f3c; }
+.ui .compare-grid .bill-table th.num .th-label { white-space: nowrap; justify-content: flex-end; }
+/* Bank ⇄ Mismatched: the statement has more columns, so it gets a little more of the width */
+.ui .compare-summary + .compare-grid { grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); }
+.ui .compare-summary + .compare-grid .compare-vs { left: calc(55% - 2px); }
+.ui .compare-grid .col-bank-remarks .ref-glow { font-size: 11px; line-height: 1.35; }
+@media (max-width: 1200px) { .ui .compare-summary + .compare-grid { grid-template-columns: 1fr; } }
+/* Mismatched (compare view): party, codes and reference wrap instead of being cut off */
+.ui .compare-grid .entry-list-wrap.compact .entry-row { align-items: center; }
+.ui .compare-grid .e-party b { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.3; }
+.ui .compare-grid .e-party small { flex-wrap: wrap; white-space: normal; overflow: visible; row-gap: 1px; overflow-wrap: anywhere; }
+.ui .compare-grid .ref-pill { white-space: normal; overflow: visible; overflow-wrap: anywhere; border-radius: 9px; }
+.ui .compare-grid .e-party small { display: block; line-height: 1.45; }
+.ui .compare-grid .e-party small .src-tag { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+.ui .compare-grid .entry-list-wrap.compact .entry-row { grid-template-columns: 72px minmax(0, 1.75fr) minmax(0, .95fr) 92px 26px; gap: 8px; }
+.ui .compare-grid .e-actions .icon-btn { width: 24px; height: 24px; }
+.ui .compare-grid .bill-table th.col-edit, .ui .compare-grid .bill-table td.col-edit,
+.ui .compare-grid .bill-table th.col-delete, .ui .compare-grid .bill-table td.col-delete { width: 40px !important; min-width: 40px; }
+.ui .compare-grid .entry-list-wrap.compact .entry-row { grid-template-columns: 72px minmax(0, 1.75fr) minmax(116px, .9fr) 92px 26px; }
+.ui .compare-grid .ref-pill { overflow-wrap: normal; word-break: normal; }

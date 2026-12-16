@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import Icon from '../../components/Icons'
@@ -7,6 +7,7 @@ import { useBankEntries } from '../bankAccounts/useBankEntries'
 import { formatAmount } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import EntryList from './EntryList'
+import { amountKey, useCompare } from '../compare/CompareContext'
 import {
   SOURCES, collectionItem, openCollection, openRegister, receiptItems, soaItem, tallyItem, useSourceTotals, useTallyRows,
 } from './entries'
@@ -85,7 +86,26 @@ export default function MismatchPage({ compact = false }) {
   const perSource = useSourceTotals(items, totals)
   const [source, setSource] = useState('all')
   const fileRef = useRef(null)
-  const shownItems = useMemo(() => (source === 'all' ? items : items.filter(item => item.source === source)), [items, source])
+  const compare = useCompare() // set only in the Bank Statement ⇄ Mismatched view
+  const setBookItems = compare?.setBookItems
+  useEffect(() => { setBookItems?.(items) }, [items, setBookItems])
+  const trace = compare?.trace
+  const shownItems = useMemo(() => {
+    let out = source === 'all' ? items : items.filter(item => item.source === source)
+    if (compare?.trace?.from === 'bank') out = out.filter(item => amountKey(item.amount) === compare.trace.amount)
+    else if (compare?.pairsOnly) out = out.filter(item => compare.bank.open.has(amountKey(item.amount)))
+    return out
+  }, [items, source, compare])
+  // Compare view: each open entry shows how many unlinked bank rows have its amount; a click traces it.
+  const linking = compare ? {
+    activeKey: trace?.from === 'books' ? trace.id : null,
+    candidates: trace?.from === 'bank',
+    bankMatches: item => compare.bank.open.get(amountKey(item.amount)) || 0,
+    onPick: item => {
+      const amount = amountKey(item.amount)
+      if (amount != null) compare.toggleTrace({ amount, from: 'books', id: item.key, label: item.party })
+    },
+  } : null
   const dayLabel = rangeActive ? `${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}` : formatDay(reportDate, false)
 
   // Nothing uploaded yet for the date: one simple upload card.
@@ -131,8 +151,10 @@ export default function MismatchPage({ compact = false }) {
       {waiting > 0 && <div className="notice slim muted-notice">{waiting} register {waiting === 1 ? 'entry waits' : 'entries wait'} for a file that is not uploaded yet.</div>}
       {tallyError && <div className="notice warn slim">Tally: {tallyError}</div>}
 
-      <EntryList items={shownItems} compact={compact} loading={loading && !items.length}
-        emptyTitle={result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'} />
+      <EntryList items={shownItems} compact={compact} loading={loading && !items.length} linking={linking}
+        emptyTitle={trace?.from === 'bank' ? 'No open entry in the books has this amount'
+          : result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'}
+        emptyText={trace?.from === 'bank' ? 'This bank row is either linked already or has no entry in the books yet.' : undefined} />
     </section>
   )
 }

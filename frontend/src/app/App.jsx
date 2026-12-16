@@ -20,6 +20,8 @@ import UploadPage from '../modules/upload/UploadPage'
 import AccountPage from '../modules/account/AccountPage'
 import AuditPage from '../modules/audit/AuditPage'
 import UsersPage from '../modules/users/UsersPage'
+import { CompareProvider } from '../modules/compare/CompareContext'
+import CompareSummary from '../modules/compare/CompareSummary'
 import { DateCtx } from './DateContext'
 import { DATELESS_VIEWS, NAV } from './constants'
 import { ReportProvider, useReport } from './ReportProvider'
@@ -280,18 +282,32 @@ function Shell() {
         {error && <div className="notice error">{error}</div>}
 
         {compareKey ? (
+          <CompareProvider active={compareKey === 'bank'}>
+          <CompareSummary />
           <div className="compare-grid">
             <section className="compare-box" aria-label={NAV.find(n => n.key === compareKey)?.label}>
               <div className="compare-box-head">
-                <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
-                <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
+                <span className="cb-title">
+                  <i className="cb-icon"><Icon name={MODULE_ICONS[compareKey]} size={16} /></i>
+                  <span className="cb-text"><small>Source</small>{NAV.find(n => n.key === compareKey)?.label}</span>
+                </span>
+                <button type="button" className="cb-open" onClick={() => setView(compareKey)}>Open full page <span aria-hidden="true">↗</span></button>
               </div>
               <div className="compare-scroll"><ModuleView moduleKey={compareKey} /></div>
             </section>
+            <span className="compare-vs" aria-hidden="true">⇄</span>
             <section className="compare-box questions" aria-label="Mismatched entries">
+              <div className="compare-box-head">
+                <span className="cb-title">
+                  <i className="cb-icon alert"><Icon name="layers" size={16} /></i>
+                  <span className="cb-text"><small>To resolve</small>Mismatched entries</span>
+                </span>
+                <button type="button" className="cb-open" onClick={() => setView('mismatch')}>Open full page <span aria-hidden="true">↗</span></button>
+              </div>
               <div className="compare-scroll"><MismatchPage compact /></div>
             </section>
           </div>
+          </CompareProvider>
         ) : view === 'mismatch' ? <MismatchPage /> : (
           <>
             {dateScoped && view !== 'carry' && result && !restoring && ownFileMissing && (

@@ -9,6 +9,9 @@ const REPORT_DATE_COLUMN = {
   render: r => <div className="cell"><b>{r.report_date ? formatDay(r.report_date, false) : '—'}</b></div>,
 }
 
+// Every cell carries its column key as a class (col-bank-debit…), so a view can size columns.
+const colClass = c => `col-${String(c.key).replace(/[^a-z0-9_-]/gi, '-')}`
+
 // Searchable / filterable / sortable table with CSV export, used by every module.
 export default function DataTable({
   columns: baseColumns,
@@ -22,6 +25,8 @@ export default function DataTable({
   onVisibleRows,
   csvDate,
   tableClassName = '',
+  rowClassName, // row => extra class for its <tr> (e.g. highlighted in the compare view)
+  onRowClick, // row => void; clicks on buttons, links and inputs inside the row are ignored
 }) {
   const reportDate = useContext(DateCtx)
   const report = useOptionalReport()
@@ -94,7 +99,7 @@ export default function DataTable({
           <thead>
             <tr>
               {columns.map(c => (
-                <th key={c.key} aria-label={c.ariaLabel} className={[c.center && 'center', c.noFilter && 'narrow', c.hideHeader && 'icon-only-header'].filter(Boolean).join(' ') || undefined} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
+                <th key={c.key} aria-label={c.ariaLabel} className={[colClass(c), c.center && 'center', c.num && 'num', c.noFilter && 'narrow', c.hideHeader && 'icon-only-header'].filter(Boolean).join(' ')} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
                   {!c.hideHeader && <div className="th-label">{c.label}{!c.noFilter && <span className={`sort${sort.key === c.key ? ' active' : ''}`}>{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>}
                   {!c.noFilter && <input
                     aria-label={`Filter ${c.label}`}
@@ -109,7 +114,8 @@ export default function DataTable({
           </thead>
           <tbody>
             {visibleRows.map((row, idx) => (
-              <tr key={idx} className={row?._pendingEdit ? 'row-pending' : undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
+              <tr key={idx} className={[row?._pendingEdit && 'row-pending', rowClassName?.(row), onRowClick && 'row-clickable'].filter(Boolean).join(' ') || undefined}
+                onClick={onRowClick ? e => { if (!e.target.closest('button, a, input, select, textarea')) onRowClick(row) } : undefined}>{columns.map(c => <td key={c.key} className={[colClass(c), c.center && 'center', c.num && 'num'].filter(Boolean).join(' ')}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
             ))}
             {!visibleRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
           </tbody>

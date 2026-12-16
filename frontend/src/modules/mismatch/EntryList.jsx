@@ -19,12 +19,17 @@ function niceDate(value) {
   return text || '—'
 }
 
+// References like 0328gpay21/10/26 may wrap only after a "/", never in the middle of a number.
+const breakAfterSlash = text => String(text).split(/(?<=\/)/).map((part, i) => <React.Fragment key={i}>{i > 0 && <wbr />}{part}</React.Fragment>)
+
 const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long lists stay smooth)
 
 // The open entries as clean rows: a coloured edge (red unmatched, amber amount only), date, party,
 // the reference pill and the amount. Hovering a row shows where it comes from and why it is open.
 // showReportDate: Carry Forward lists every date, so each row also names its report date.
-export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true }) {
+// linking (compare view only): { activeKey, candidates, bankMatches(item), onPick(item) } — rows show
+// how many unlinked bank rows share their amount, and clicking one traces it in the bank statement.
+export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, linking = null }) {
   const { can } = useAuth()
   const { setEditing, decorateRow, setView } = useReport()
   const [query, setQuery] = useState('')
@@ -70,10 +75,20 @@ export default function EntryList({ items, compact = false, showReportDate = fal
           {shown.slice(0, limit).map(item => {
             const src = sourceOf(item.source)
             const canEdit = !item.tally && can.edit && editTargetOf(item.row)
+            const inBank = linking ? linking.bankMatches(item) : 0
+            const pick = linking ? e => {
+              if (e.type === 'keydown' && e.key !== 'Enter') return
+              if (e.target.closest('button, a, input')) return
+              linking.onPick(item)
+            } : undefined
             return (
               <div key={item.key} role="row" tabIndex={0}
-                className={`entry-row ${item.tone} ${item.row?._pendingEdit ? 'pending' : ''}`}
-                {...tipProps(`${src.label} · ${item.status}`, item.reason, item.tone)}>
+                className={['entry-row', item.tone, item.row?._pendingEdit && 'pending', linking && 'linkable',
+                  linking?.activeKey === item.key && 'traced', linking?.candidates && 'candidate', inBank > 0 && 'has-pair'].filter(Boolean).join(' ')}
+                onClick={pick} onKeyDown={pick} aria-selected={linking ? linking.activeKey === item.key : undefined}
+                {...tipProps(`${src.label} · ${item.status}`, linking
+                  ? [item.reason, inBank ? `${inBank} unlinked bank ${inBank === 1 ? 'row has' : 'rows have'} this amount — click to see ${inBank === 1 ? 'it' : 'them'}` : 'No unlinked bank row has this amount'].filter(Boolean)
+                  : item.reason, item.tone)}>
                 <span role="cell" className="e-date">
                   {has(item.date) ? niceDate(item.date) : '—'}
                   {showReportDate && item.reportDate && formatDay(item.reportDate, false) !== niceDate(item.date) && <small>report {formatDay(item.reportDate, false)}</small>}
@@ -83,11 +98,14 @@ export default function EntryList({ items, compact = false, showReportDate = fal
                   <small><span className={`src-tag src-${item.source}`}>{src.short}</span>{[item.code, item.document].filter(has).join(' · ')}</small>
                 </span>
                 <span role="cell" className="e-ref">
-                  <span className={`ref-pill ${item.tone}`}><i />{item.reference || 'no reference'}</span>
+                  <span className={`ref-pill ${item.tone}`}><i />{item.reference ? breakAfterSlash(item.reference) : 'no reference'}</span>
                   <small className={`e-status ${item.tone}`}>{item.status}</small>
                   <PendingLine change={item.row?._pendingEdit} />
                 </span>
-                <span role="cell" className="num e-amount">{formatAmount(item.amount)}</span>
+                <span role="cell" className="num e-amount">
+                  {formatAmount(item.amount)}
+                  {linking && <small className={`bank-hit ${inBank ? 'yes' : 'no'}`}>{inBank ? `⇄ ${inBank} in bank` : 'not in bank'}</small>}
+                </span>
                 <span role="cell" className="e-actions">
                   {item.tally && <button type="button" className="icon-btn" aria-label={`Open ${item.party || 'voucher'} in Tally`} onClick={() => setView('tally')}>↗</button>}
                   {canEdit && <button type="button" className="icon-btn" aria-label={`Correct ${item.party || 'entry'}`} onClick={() => setEditing(item.row)}>✎</button>}

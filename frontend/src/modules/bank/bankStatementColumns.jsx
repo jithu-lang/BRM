@@ -4,6 +4,12 @@ import { PendingLine } from '../../components/PendingLine'
 import { brtLabel, display, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 
+// Long bank references (UPI/131913244190/NAME/BANK/…) have no spaces: offer a line break after each
+// separator so they wrap cleanly instead of overflowing or breaking mid-number.
+function breakable(text) {
+  return String(text).split(/(?<=[/|_,-])/).map((part, i) => <React.Fragment key={i}>{i > 0 && <wbr />}{part}</React.Fragment>)
+}
+
 // Shared bank statement layout for the reconciled, TMB and HDFC views.
 export function buildBankStatementColumns(names = []) {
   const findName = pattern => names.find(name => pattern.test(String(name).trim()))
@@ -24,7 +30,7 @@ export function buildBankStatementColumns(names = []) {
       <div className="cell">
         {valueDate(row) && <span className="sub">{valueDate(row)}</span>}
         {remark(row)
-          ? <RefGlow tone={tone(row)} label={display(row.match_status)}><span className="wrap">{remark(row)}</span></RefGlow>
+          ? <RefGlow tone={tone(row)} label={display(row.match_status)}><span className="wrap">{breakable(remark(row))}</span></RefGlow>
           : <span className="none">—</span>}
       </div>
     ),
@@ -40,7 +46,7 @@ export function buildBankStatementColumns(names = []) {
     const name = findName(pattern)
     if (!name) continue
     columns.push({
-      key: `bank-${label.toLowerCase()}`, label,
+      key: `bank-${label.toLowerCase()}`, label, num: true,
       text: row => has(row.values?.[name]) ? String(row.values[name]) : '',
       render: row => has(row.values?.[name])
         ? <span className="wrap">{String(row.values[name])}</span>
