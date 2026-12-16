@@ -61,7 +61,8 @@ export default function BankPage() {
 
   return (
     <section className="panel register-panel bank-panel" ref={box}>
-      {/* heading and switch: one row in the compare view, unchanged on the full page */}
+      {/* compare view: the row filter and the account switch share one row (the box head names the
+          module); unchanged on the full page */}
       <div className="bank-panel-top">
         <ModuleHeader
           title={showingReconciled ? 'Bank statement' : `${bank.label} bank statement`}
@@ -70,6 +71,15 @@ export default function BankPage() {
             : `Every entry of the ${bank.label} bank statement for this date, in the columns of the uploaded sheet.`}
           chip={showingReconciled && !interactive ? `${rowCount.toLocaleString('en-IN')} rows · ${linkedCount.toLocaleString('en-IN')} linked` : undefined}
         />
+        {interactive && (
+          <div className="bank-quick" role="group" aria-label="Bank rows to show" title="Click a bank row to find its amount in the books">
+            {[['all', 'All', rowCount], ['open', 'Not linked', rowCount - linkedCount], ['linked', 'Linked', linkedCount]].map(([key, label, count]) => (
+              <button key={key} type="button" className={`bq-btn bq-${key} ${show === key ? 'active' : ''}`} aria-pressed={show === key} onClick={() => setShow(key)}>
+                <i aria-hidden="true" />{label}<span>{count.toLocaleString('en-IN')}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <AccountSwitch
           label="Bank statement to show"
           options={options}
@@ -77,20 +87,6 @@ export default function BankPage() {
           onChange={setSource}
         />
       </div>
-      {interactive && (
-        <div className="bank-quick" role="group" aria-label="Bank rows to show">
-          {[['all', 'All', rowCount], ['open', 'Not linked', rowCount - linkedCount], ['linked', 'Linked', linkedCount]].map(([key, label, count]) => (
-            <button key={key} type="button" className={`bq-btn bq-${key} ${show === key ? 'active' : ''}`} aria-pressed={show === key} onClick={() => setShow(key)}>
-              <i aria-hidden="true" />{label}<span>{count.toLocaleString('en-IN')}</span>
-            </button>
-          ))}
-          <span className="bq-hint">
-            {trace?.from === 'books'
-              ? `${shownRows.length} bank ${shownRows.length === 1 ? 'row has' : 'rows have'} this amount`
-              : 'Click a row to find it in the books'}
-          </span>
-        </div>
-      )}
       {showingReconciled ? (
         <DataTable
           columns={bankColumns}

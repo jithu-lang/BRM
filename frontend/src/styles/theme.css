@@ -926,3 +926,46 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 .ui .compare-grid .bill-table th.col-delete, .ui .compare-grid .bill-table td.col-delete { width: 40px !important; min-width: 40px; }
 .ui .compare-grid .entry-list-wrap.compact .entry-row { grid-template-columns: 72px minmax(0, 1.75fr) minmax(116px, .9fr) 92px 26px; }
 .ui .compare-grid .ref-pill { overflow-wrap: normal; word-break: normal; }
+
+/* =========================================================================================
+   Compare view alignment: both boxes stack the same rows at the same heights (filter row 34px,
+   search row 34px, header 32px), and every value of a row sits on the row's first text line.
+   ========================================================================================= */
+/* Row 1 — filters: bank (All / Not linked / Linked + account switch) ⇄ books (All / Food / …) */
+.ui .compare-grid .compact-heading { display: none; } /* the box head already names the module */
+.ui .compare-grid .bank-panel-top { height: 34px; flex-wrap: nowrap; justify-content: space-between; margin: 0 0 6px; }
+.ui .compare-grid .bank-quick { display: inline-flex; align-items: center; gap: 2px; height: 34px; margin: 0; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .55); box-sizing: border-box; }
+.ui .compare-grid .bank-quick .bq-btn { height: 28px; }
+.ui .compare-grid .account-switch { height: 34px; padding: 3px; box-sizing: border-box; align-items: center; }
+.ui .compare-grid .account-switch .mode-btn { height: 28px; }
+.ui .compare-grid .compact-sources { height: 34px; padding: 3px; box-sizing: border-box; align-items: center; margin: 0 0 6px; }
+.ui .compare-grid .compact-sources .source-chip { height: 28px; }
+
+/* Row 2 — search: same height and spacing in both boxes */
+.ui .compare-grid .register-toolbar, .ui .compare-grid .entry-toolbar { height: 34px; margin: 0 0 6px; }
+
+/* Row 3 — headers: one line, same height, same type on both sides */
+.ui .compare-grid .bill-table thead th { height: 32px; padding: 0 8px; vertical-align: middle; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.ui .compare-grid .bill-table thead .th-label { white-space: nowrap; }
+.ui .compare-grid .entry-list-wrap.compact .entry-head { min-height: 32px; padding-top: 0; padding-bottom: 0; align-items: center; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; }
+
+/* Bank rows: all cells top-aligned; amounts, collection number and status sit on the remark line
+   (below the small date line of the remarks cell) */
+.ui .compare-grid .bill-table tbody td { vertical-align: top; padding-top: 7px; padding-bottom: 7px; }
+.ui .compare-grid .col-bank-remarks .cell { gap: 2px; }
+.ui .compare-grid .col-bank-remarks .sub { display: block; height: 13px; line-height: 13px; }
+.ui .compare-grid .bill-table:has(th.col-bank-remarks) tbody td:not(.col-bank-remarks) { padding-top: calc(7px + 15px); }
+.ui .compare-grid .bill-table td.num { line-height: 19px; }
+.ui .compare-grid .bill-table .ref-glow { line-height: 15px; padding-top: 2px; padding-bottom: 2px; }
+.ui .compare-grid .bill-table .ref-dot { margin-top: 4.5px; }
+
+/* Mismatched rows: every column starts on the party-name line */
+.ui .compare-grid .entry-list-wrap.compact .entry-row:not(.entry-head) { align-items: start; }
+.ui .compare-grid .entry-row .e-date { line-height: 17px; padding-top: 1px; }
+.ui .compare-grid .e-party b { line-height: 17px; }
+.ui .compare-grid .e-ref { padding-top: 0; }
+.ui .compare-grid .ref-pill { line-height: 15px; }
+.ui .compare-grid .e-amount { line-height: 18px; }
+.ui .compare-grid .e-actions { margin-top: -4px; }
+/* the table's 3px row spacing also sits above the header: pull it up so both headers start level */
+.ui .compare-grid .table-wrap > .bill-table { margin-top: -3px; }
