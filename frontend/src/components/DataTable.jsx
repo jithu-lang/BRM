@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { DateCtx } from '../app/DateContext'
 import { useOptionalReport } from '../app/ReportProvider'
 import { formatDay } from '../lib/dates'
+import Icon from './Icons'
 
 // Shown first when several report dates are viewed together.
 const REPORT_DATE_COLUMN = {
@@ -19,6 +20,9 @@ export default function DataTable({
   minWidth,
   placeholder,
   actions,
+  toolbarLeading,
+  comparisonToolbar = false,
+  countLabel,
   onVisibleRows,
   csvDate,
   tableClassName = '',
@@ -82,12 +86,20 @@ export default function DataTable({
 
   return (
     <>
-      <div className="register-toolbar">
-        <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
-        <span className="row-count">Showing {visibleRows.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')}</span>
+      <div className={`register-toolbar ${comparisonToolbar ? 'comparison-toolbar' : ''}`}>
+        {toolbarLeading}
+        {comparisonToolbar ? (
+          <label className="register-search-combo">
+            <Icon name="search" size={16} />
+            <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
+          </label>
+        ) : (
+          <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
+        )}
+        <span className="row-count">{countLabel ? countLabel(visibleRows, rows) : `Showing ${visibleRows.length.toLocaleString('en-IN')} of ${rows.length.toLocaleString('en-IN')}`}</span>
         {actions}
         <button className="outline" onClick={() => window.print()}>Print</button>
-        <button className="outline blue" onClick={exportCsv}>Export (CSV)</button>
+        <button className="outline blue" onClick={exportCsv}>{comparisonToolbar ? 'Export' : 'Export (CSV)'}</button>
       </div>
       <div className="table-wrap">
         <table className={`bill-table ${tableClassName}`.trim()} style={minWidth ? { minWidth } : undefined}>

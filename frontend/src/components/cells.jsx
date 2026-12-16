@@ -59,12 +59,12 @@ export function matchState(r) {
   const bp = r.bank_particulars
   if (r._cig) {
     if (r._cig.pending) return { label: 'Pending', tone: 'muted', reason: r._reason }
-    return { label: r._cig.bank_matched ? 'Matched' : 'Unmatched', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
+    return { label: r._cig.bank_matched ? 'Matched' : 'Mismatch', tone: r._cig.bank_matched ? 'ok' : 'bad', reason: r._reason }
   }
-  if (r._reason) return { label: 'Unmatched', tone: 'bad', reason: r._reason }
+  if (r._reason) return { label: 'Mismatch', tone: 'bad', reason: r._reason }
   const label = bp?.status || (bp?.matched ? 'Matched' : 'Unmatched')
   const low = String(label).toLowerCase()
-  return { label, tone: low === 'matched' ? 'ok' : low.includes('unmatched') ? 'bad' : 'muted', reason: bp?.reason }
+  return { label: low === 'unmatched' || low === 'not matched' ? 'Mismatch' : label, tone: low === 'matched' ? 'ok' : low.includes('unmatched') || low === 'not matched' ? 'bad' : 'muted', reason: bp?.reason }
 }
 
 // Match status shown on the reference numbers themselves: a soft pill with a status dot — green

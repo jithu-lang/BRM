@@ -64,7 +64,7 @@ export default function GlobalBar({ showDates = true, dateControl = null, minima
 }
 
 // ---- Date range -----------------------------------------------------------------------------
-function DateRangeButton() {
+export function DateRangeButton({ singlePill = false }) {
   const { dates, rangeDates, setRangeDates, rangeActive, rangeLoading, reportDate, changeDate } = useReport()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('range')
@@ -104,10 +104,21 @@ function DateRangeButton() {
     : 'Date range'
   return (
     <div className="range-wrap" ref={boxRef}>
-      <button type="button" className={`global-range-btn ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
-        <Icon name="calendar" size={17} /> {rangeLoading ? 'Loading dates…' : label} <Icon name="chevron" size={16} className="pill-caret" />
-      </button>
-      {rangeActive && <button type="button" className="range-clear" onClick={() => setRangeDates([])} title="Back to the single report date">✕ Single date</button>}
+      {singlePill ? (
+        <div className="table-date-pill" role="group" aria-label="Filter by date">
+          <button type="button" className="table-date-step" aria-label="Previous date" onClick={() => changeDate(shiftDay(reportDate, -1))}>‹</button>
+          <button type="button" className={`table-date-current ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="dialog" aria-expanded={open}>
+            <Icon name="calendar" size={15} /> {rangeLoading ? 'Loading dates…' : rangeActive ? label : formatDay(reportDate, false)}
+          </button>
+          <button type="button" className="table-date-step" aria-label="Next date" onClick={() => changeDate(shiftDay(reportDate, 1))}>›</button>
+          <button type="button" className="table-date-today" disabled={reportDate === todayIso() && !rangeActive} onClick={() => changeDate(todayIso())}>Today</button>
+        </div>
+      ) : (
+        <button type="button" className={`global-range-btn ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          <Icon name="calendar" size={17} /> {rangeLoading ? 'Loading dates…' : label} <Icon name="chevron" size={16} className="pill-caret" />
+        </button>
+      )}
+      {rangeActive && !singlePill && <button type="button" className="range-clear" onClick={() => setRangeDates([])} title="Back to the single report date">✕ Single date</button>}
       {open && (
         <div className="range-popover" role="dialog" aria-label="Choose report dates">
           <div className="range-tabs" role="tablist">

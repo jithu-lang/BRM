@@ -36,7 +36,7 @@ function RegisterReceipts({ source, onSource }) {
 
   return <section className="panel register-panel">
     <ModuleHeader title="Receipt register" subtitle="Receipt register entries linked to their food collection and bank records. Hover a reference for how it matched."
-      chip={result ? `${tableRows.length.toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} unmatched` : ''} />
+      chip={result ? `${tableRows.length.toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} mismatches` : ''} />
     <AccountSwitch label="Receipt entries to show" options={SOURCES} value={source} onChange={onSource} />
     {!result && (
       <div className="empty-state inline-empty">

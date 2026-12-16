@@ -19,7 +19,7 @@ export default function CollectionPage() {
       <ModuleHeader
         title="Food collection"
         subtitle={`Worksheet ${details?.sheet_name || '—'} · header row ${details?.header_row ?? '—'}. Each row shows the bank / challan reference it matched; hover a reference for the reason.`}
-        chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} unmatched`}
+        chip={`${(details?.row_count ?? rows.length).toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} mismatches`}
       />
       {details?.missing_columns?.length > 0 && (
         <div className="notice error">Columns not found in the food collection file: {details.missing_columns.join(', ')}</div>

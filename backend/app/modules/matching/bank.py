@@ -229,7 +229,7 @@ def build_bank_particulars(
         if info.get("source") == "bank_statement":
             parsed = info.get("parsed_reference") or parse_cheque_reference(cheque)
             if not parsed or parsed.get("day") is None:
-                info["reason"] = (info.get("reason") or "Unmatched") + " · no dd/mm found in the reference to validate"
+                info["reason"] = (info.get("reason") or "Mismatch") + " · no dd/mm found in the reference to validate"
                 continue
             if key in group_choice:
                 entry = group_choice[key]

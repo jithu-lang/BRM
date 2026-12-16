@@ -39,7 +39,7 @@ export default function App() {
 const ROLE_LABELS = { salesperson: 'Salesperson', manager: 'Manager', admin: 'Administrator' }
 
 // One module's page (used full width, and as the left box of the compare view).
-function ModuleView({ moduleKey }) {
+function ModuleView({ moduleKey, compare = false }) {
   const { can } = useAuth()
   const { result, restoring, rangeLoading, dateScoped, goUpload } = useReport()
   const needsReport = !PAGES_WITHOUT_REPORT.has(moduleKey) && !['upload', 'audit', 'users', 'account'].includes(moduleKey)
@@ -55,7 +55,7 @@ function ModuleView({ moduleKey }) {
     case 'receipt': return <ReceiptPage />
     case 'tally': return <TallyPage />
     case 'remarks': return <SameRemarksPage />
-    case 'bank': return <BankPage />
+    case 'bank': return <BankPage compact={compare} />
     case 'partial': return <PartialPage />
     case 'excess': return <ExcessPage />
     case 'audit': return can.admin ? <AuditPage /> : null
@@ -286,7 +286,7 @@ function Shell() {
                 <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
                 <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
               </div>
-              <div className="compare-scroll"><ModuleView moduleKey={compareKey} /></div>
+              <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
             </section>
             <section className="compare-box questions" aria-label="Mismatched entries">
               <div className="compare-scroll"><MismatchPage compact /></div>

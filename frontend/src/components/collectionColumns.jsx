@@ -57,6 +57,12 @@ export const SALESMAN_COLUMN = {
 // Keep the cigarette table unchanged; restore salesman only in the regular collection table.
 export const COLLECTION_COLUMNS_WITH_SALESMAN = [COLUMNS[0], SALESMAN_COLUMN, ...COLUMNS.slice(1)]
 
+const exportedMatchStatus = r => {
+  if (r._cig) return r._cig.pending ? 'Pending' : r._cig.bank_matched ? 'Matched' : 'Mismatch'
+  const status = r._reason ? 'Mismatch' : r.bank_particulars?.status
+  return /^(unmatched|not matched)$/i.test(String(status || '')) ? 'Mismatch' : status
+}
+
 export const CSV_COLUMNS = [
   ['Customer Name', r => r.customer_name], ['Customer Code', r => r.customer_code],
   ['Doc Date', r => r.doc_date], ['Doc Type', r => r.document_type], ['Doc Number', r => r.document_number],
@@ -65,7 +71,7 @@ export const CSV_COLUMNS = [
   ['PY No', r => r.collection_number], ['BRT No', r => r._cig ? brtsOf(r).map(b => b.vr_no).join(', ') : null],
   ['BRT Date', r => r._cig ? brtsOf(r).map(b => b.vr_date).join(', ') : null],
   ['Instrument/Cheque', r => r._cig ? (r._cig.bank_matched ? r._cig.transaction_no : null) : r.bank_particulars?.matched ? (r.bank_particulars?.instrument_number || r.bank_particulars?.reference) : null],
-  ['Match Status', r => r._cig ? (r._cig.pending ? 'Pending' : r._cig.bank_matched ? 'Matched' : 'Unmatched') : r._reason ? 'Unmatched' : r.bank_particulars?.status],
+  ['Match Status', exportedMatchStatus],
   ['Mismatch Reason', r => r._reason || r.bank_particulars?.reason], ['Matched By', r => r.bank_particulars?.matched_by], ['Cheque No (food collection file)', r => r.cheque_no],
 ]
 

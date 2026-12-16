@@ -156,7 +156,7 @@ export function ReportProvider({ children }) {
   const rangeActive = rangeDates.length > 1
   const rerunFilesUploaded = uploadedCount >= 2 && !rangeActive
   const rerunHint = rangeActive ? 'Pick a single date to rerun it'
-    : uploadedCount >= 2 ? 'Re-check the unmatched entries of this date'
+    : uploadedCount >= 2 ? 'Re-check the mismatches of this date'
       : 'Upload at least two of the four documents for this date to rerun'
 
   const busy = reconciling || rerunning || rerunningAll || savingEdits

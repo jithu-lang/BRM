@@ -77,7 +77,7 @@ export default function AccountEntriesTable({ bank, kind }) {
   return (
     <>
       {summary && rows.length > 0 && summary.bank_rows_searched === 0 && (
-        <div className="notice warn">No {bank.toUpperCase()} bank statement for these dates yet — entries show Unmatched until it is uploaded.</div>
+        <div className="notice warn">No {bank.toUpperCase()} bank statement for these dates yet — entries show as mismatches until it is uploaded.</div>
       )}
       {error && <div className="notice error">{error}</div>}
       <DataTable

@@ -93,7 +93,7 @@ def delete_entry(db, actor: Actor, report_date: str, target: str, row_id: int) -
                           if item.get("row_id") == row_id), None)
         is_mismatch = displayed is not None and not displayed.get("bank_matched") and not displayed.get("pending")
     if not is_mismatch:
-        raise HTTPException(status_code=400, detail="Only unmatched entries can be deleted from carry forward.")
+        raise HTTPException(status_code=400, detail="Only mismatch entries can be deleted from carry forward.")
     role = "collection_sheet" if target == "collection" else "cig_receipt_sheet"
     model = ROLE_MODELS[role]
     upload_id = (report.upload_ids or {}).get(role)

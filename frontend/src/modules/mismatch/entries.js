@@ -41,7 +41,7 @@ export function collectionItem(r) {
     document: [r.collection_number, r.document_number].filter(has).join(' · '),
     reference: r.cheque_no, amount: safeNumber(r.collected_amount ?? r.document_amount),
     reason: bp.reason || bp.status || (pending ? 'Waiting for a file that is not uploaded yet' : 'Not found in the bank statement'),
-    status: pending ? 'Pending' : 'Unmatched', tone: pending ? 'muted' : 'bad',
+    status: pending ? 'Pending' : 'Mismatch', tone: pending ? 'muted' : 'bad',
   }
 }
 
@@ -50,7 +50,7 @@ export function receiptItems(openEntries, rowById) {
     key: `r-${r.report_date || ''}-${r._cig?.register_row_id ?? i}-${r.id}`, source: 'receipt', row: r, reportDate: r.report_date,
     date: r.brt?.vr_date || r.report_date, party: r.customer_name, code: r.customer_code,
     document: brtLabel(r.brt), reference: r._cig?.ins_no, amount: safeNumber(r._cig?.debit),
-    reason: r._reason || 'Not found in the bank statement', status: 'Unmatched', tone: 'bad',
+    reason: r._reason || 'Not found in the bank statement', status: 'Mismatch', tone: 'bad',
   }))
 }
 
@@ -66,7 +66,7 @@ export function soaItem(bank, row) {
     document: valueOf(values, 'Voucher Number'), reference: valueOf(values, 'InstrumentNumber', 'Instrument Number'),
     amount: safeNumber(valueOf(values, 'Debit')) || safeNumber(valueOf(values, 'Credit')),
     reason: [m.reason || `Not found in the ${label} bank statement`, m.rule && `${m.rule} rule`, bankLine].filter(Boolean).join('\n'),
-    status: m.status === 'Amount matched' ? 'Amount matched' : 'Unmatched',
+    status: m.status === 'Amount matched' ? 'Amount matched' : 'Mismatch',
     tone: m.status === 'Amount matched' ? 'warn' : 'bad',
   }
 }
@@ -83,7 +83,7 @@ export function tallyItem(row) {
     reference: tallyCheque(row) || null, amount: safeNumber(row.amount),
     reason: [m.reason || 'Not found in the bank statement',
       bank && `${bank.bank} ${formatDay(bank.date, false)}${bank.bank_statement_id ? ` · Bank Statement ID ${bank.bank_statement_id}` : ''}`].filter(Boolean).join('\n'),
-    status: m.status === 'Amount matched' ? 'Amount matched' : 'Unmatched',
+    status: m.status === 'Amount matched' ? 'Amount matched' : 'Mismatch',
     tone: m.status === 'Amount matched' ? 'warn' : 'bad',
   }
 }

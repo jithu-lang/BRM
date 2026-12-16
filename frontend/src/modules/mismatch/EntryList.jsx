@@ -8,6 +8,7 @@ import { PendingLine } from '../../components/PendingLine'
 import { formatAmount, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import { sourceOf } from './entries'
+import { DateRangeButton } from '../../components/GlobalBar'
 
 // Dates come as 11/12/2026, 2026-12-11 or 11 Dec 2026 depending on the file: show one format.
 function niceDate(value) {
@@ -24,7 +25,7 @@ const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long l
 // The open entries as clean rows: a coloured edge (red unmatched, amber amount only), date, party,
 // the reference pill and the amount. Hovering a row shows where it comes from and why it is open.
 // showReportDate: Carry Forward lists every date, so each row also names its report date.
-export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true }) {
+export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false }) {
   const { can } = useAuth()
   const { setEditing, decorateRow, setView } = useReport()
   const [query, setQuery] = useState('')
@@ -40,15 +41,36 @@ export default function EntryList({ items, compact = false, showReportDate = fal
   }, [items, query, decorateRow])
   const total = shown.reduce((sum, item) => sum + item.amount, 0)
 
+  function exportCsv() {
+    const esc = value => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const columns = [
+      ['Date', item => item.date], ['Party', item => item.party], ['Source', item => sourceOf(item.source).label],
+      ['Reference', item => item.reference], ['Amount', item => item.amount], ['Status', item => item.status],
+    ]
+    const lines = [columns.map(([label]) => esc(label)).join(',')]
+    shown.forEach(item => lines.push(columns.map(([, value]) => esc(value(item))).join(',')))
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = 'mismatched-entries.csv'
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+
   return (
     <div className={`entry-list-wrap ${compact ? 'compact' : ''}`}>
       {search && (
         <div className="entry-toolbar">
+          {showDateRange && <DateRangeButton singlePill />}
           <label className="mismatch-search">
             <Icon name="search" size={17} />
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search party, reference, amount…" aria-label="Search entries" />
           </label>
           {shown.length > 0 && <span className="entry-total"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'entry' : 'entries'} · <b>{formatAmount(total)}</b></span>}
+          {showDateRange && <>
+            <button type="button" className="outline" onClick={() => window.print()}>Print</button>
+            <button type="button" className="outline blue" onClick={exportCsv}>Export</button>
+          </>}
         </div>
       )}
 
@@ -59,12 +81,13 @@ export default function EntryList({ items, compact = false, showReportDate = fal
           {!loading && !items.length && emptyText && <span className="helper">{emptyText}</span>}
         </div>
       ) : (
-        <div className="entry-list" role="table" aria-label="Open entries">
+        <div className={`entry-list ${showDateRange ? 'compare-entry-list' : ''}`} role="table" aria-label="Open entries">
           <div className="entry-row entry-head" role="row">
             <span role="columnheader">Date</span>
             <span role="columnheader">Party</span>
             <span role="columnheader">Reference</span>
             <span role="columnheader" className="num">Amount</span>
+            {showDateRange && <span role="columnheader">Status</span>}
             <span role="columnheader" aria-label="Actions" />
           </div>
           {shown.slice(0, limit).map(item => {
@@ -84,10 +107,11 @@ export default function EntryList({ items, compact = false, showReportDate = fal
                 </span>
                 <span role="cell" className="e-ref">
                   <span className={`ref-pill ${item.tone}`}><i />{item.reference || 'no reference'}</span>
-                  <small className={`e-status ${item.tone}`}>{item.status}</small>
+                  {!showDateRange && <small className={`e-status ${item.tone}`}>{item.status}</small>}
                   <PendingLine change={item.row?._pendingEdit} />
                 </span>
                 <span role="cell" className="num e-amount">{formatAmount(item.amount)}</span>
+                {showDateRange && <span role="cell" className={`e-status-col ${item.tone}`}>{item.status}</span>}
                 <span role="cell" className="e-actions">
                   {item.tally && <button type="button" className="icon-btn" aria-label={`Open ${item.party || 'voucher'} in Tally`} onClick={() => setView('tally')}>↗</button>}
                   {canEdit && <button type="button" className="icon-btn" aria-label={`Correct ${item.party || 'entry'}`} onClick={() => setEditing(item.row)}>✎</button>}
