@@ -251,7 +251,7 @@ function Shell() {
     </section>
   )
   const mismatchPanel = (
-    <section key="mismatch" className={`compare-box questions ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
+    <section key="mismatch" className={`compare-box questions face-${matchMode === 'matched' ? 'matched' : 'mismatched'} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
       onDragOver={acceptPanelDrop} onDrop={event => dropPanel('mismatch', event)}>
       <div className="compare-box-head">
         <span><Icon name="layers" size={18} /> Mismatched</span>

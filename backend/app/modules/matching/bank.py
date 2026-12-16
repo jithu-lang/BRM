@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.common.dates import day_month as _dm, fmt_date, ymd
+from app.common.dates import day_month as _dm, fmt_date
 from app.common.money import alnum, to_float
 from app.modules.matching.references import (
     AMOUNT_TOLERANCE, parse_cheque_reference, txn_code, txn_last4, txn_reference,
@@ -59,10 +59,10 @@ def build_bank_particulars(
     equal the collection group total.
 
     Rerun pass (rerun=True): every entry still unmatched is validated again
-    against the uploaded documents using last four digits + the dd/mm in the
-    reference compared with the bank statement dates (value date / date). For
-    numeric cheques the cheque number + cheque date is compared with the challan.
-    Entries that now match are marked matched with matched_by describing why.
+    against the uploaded documents using last four digits + amount + the dd/mm in
+    the reference compared with the bank statement dates (value date / date): the
+    date only picks between credits that already agree on code and amount. A
+    challan whose amount differs is never matched on its date alone.
     """
     challan_index: dict[str, list[Any]] = {}
     for challan in challan_rows:
@@ -237,11 +237,12 @@ def build_bank_particulars(
                 day_month = (parsed["day"], parsed["month"])
                 candidates = [e for e in by_last4.get(parsed["last4"], []) if day_month in e["dates"]]
                 free = [e for e in candidates if getattr(e["row"], "id", None) not in used_bank_ids]
-                exact = [e for e in free if abs(e["credit"] - group_total) <= AMOUNT_TOLERANCE]
-                pick = exact or free
+                # Same rule as every module: the amount must be equal too. The date only chooses
+                # between credits that already agree on the last 4 digits and the amount.
+                pick = [e for e in free if abs(e["credit"] - group_total) <= AMOUNT_TOLERANCE]
                 if len(pick) != 1:
                     info["reason"] = (
-                        f"Rerun: no bank row ending {parsed['last4']} dated {parsed['date']}"
+                        f"Rerun: no bank credit ending {parsed['last4']} dated {parsed['date']} for {group_total:,.2f}"
                         if not pick else
                         f"Rerun: {len(pick)} bank rows end {parsed['last4']} and are dated {parsed['date']}"
                     )
@@ -251,24 +252,9 @@ def build_bank_particulars(
                 used_bank_ids.add(getattr(entry["row"], "id", None))
             result[row.id] = _bank_result(
                 row, entry, group_total, parsed, status="matched", matched=True,
-                matched_by=f"Rerun · last 4 ({parsed['last4']}) + date ({parsed['date']})",
+                matched_by=f"Rerun · last 4 ({parsed['last4']}) + amount + date ({parsed['date']})",
             )
 
-        elif info.get("source") == "challan" and info.get("status") == "amount_mismatch":
-            collection_date = ymd(getattr(row, "cheque_date", None))
-            if not collection_date:
-                continue
-            hits = challan_index.get(cheque.lstrip("0") or "0", [])
-            challan = next((c for c in hits if ymd(getattr(c, "cheque_date", None)) == collection_date), None)
-            if challan is None:
-                info["reason"] = "Rerun: cheque number found but the cheque date differs"
-                continue
-            info.update({
-                "status": "matched", "matched": True, "reason": None,
-                "matched_by": "Rerun · cheque no + cheque date",
-                "challan_row_id": getattr(challan, "id", None),
-                "date": fmt_date(getattr(challan, "cheque_date", None)),
-                "bank": getattr(challan, "bank", None),
-                "serial_no": getattr(challan, "serial_no", None),
-            })
+        # A challan whose amount differs stays a mismatch (cheque number + amount, as everywhere).
+
     return result

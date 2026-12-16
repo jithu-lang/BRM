@@ -16,14 +16,14 @@ from app.core.cache import invalidate_data
 from app.modules.audit import service as audit
 from app.modules.audit.service import Actor
 from app.modules.carry_forward.evidence import (
-    as_day, bank_signature, challan_signature, evidence_keys, is_cig_carry, is_collection_carry,
+    as_day, bank_evidence, bank_signature, challan_signature, evidence_keys, is_cig_carry, is_collection_carry,
 )
 from app.modules.carry_forward.models import CarryForwardMatch
 from app.modules.matching.bank import build_bank_particulars
 from app.modules.matching.cigarette import build_cig_matches
 from app.modules.reports import service as reports
 from app.modules.reports.models import ReconciliationReport
-from app.modules.sources.models import BankStatementRow, ChallanRow, CigaretteReceiptRow, CollectionRow
+from app.modules.sources.models import ChallanRow, CigaretteReceiptRow, CollectionRow
 from app.modules.sources.repository import ROLE_MODELS
 
 # ---------------------------------------------------------------------------
@@ -219,7 +219,8 @@ def _match_evidence(db, actor_id: int | None) -> dict:
     reports = db.query(ReconciliationReport).order_by(ReconciliationReport.report_date).all()
     existing = {(m.target, m.row_id) for m in db.query(CarryForwardMatch.target, CarryForwardMatch.row_id).all()}
 
-    bank_all = db.query(BankStatementRow).all()
+    # Bank lines of every bank table (plain / TMB / HDFC statements), with ids unique across them.
+    bank_all, bank_pool_id = bank_evidence(db)
     challan_all = db.query(ChallanRow).all()
     bank_keyed, bank_key_of = evidence_keys(bank_all, bank_signature)
     challan_keyed, challan_key_of = evidence_keys(challan_all, challan_signature)
@@ -235,11 +236,19 @@ def _match_evidence(db, actor_id: int | None) -> dict:
 
     for report in reports:
         payload = report.payload or {}
+        # A report's bank_row_id values are rows of that date's bank statement upload.
+        report_bank_upload = str(((payload.get("uploaded_files") or {}).get("bank_statement") or {}).get("upload_id") or "")
+
+        def bank_key(row_id, upload_id=report_bank_upload):
+            return bank_key_of.get(bank_pool_id.get((upload_id, row_id)))
+
         for r in (payload.get("collection_details") or {}).get("rows") or []:
             bp = r.get("bank_particulars") or {}
             if bp.get("matched") is True:
-                if bp.get("bank_row_id") in bank_key_of:
-                    used_bank.add(bank_key_of[bp["bank_row_id"]])
+                if bp.get("rerun_all"):
+                    continue  # settled across dates: counted from its stored match below
+                if bank_key(bp.get("bank_row_id")):
+                    used_bank.add(bank_key(bp.get("bank_row_id")))
                 if bp.get("challan_row_id") in challan_key_of:
                     used_challan.add(challan_key_of[bp["challan_row_id"]])
                 continue
@@ -249,20 +258,39 @@ def _match_evidence(db, actor_id: int | None) -> dict:
                 collection_candidates.setdefault(report.report_date, set()).add(rid)
         for e in (payload.get("cigarette_details") or {}).get("entries") or []:
             if e.get("bank_matched"):
-                if e.get("bank_row_id") in bank_key_of:
-                    used_bank.add(bank_key_of[e["bank_row_id"]])
+                if e.get("matched_rerun_all"):
+                    continue
+                if bank_key(e.get("bank_row_id")):
+                    used_bank.add(bank_key(e.get("bank_row_id")))
                 continue
             rid = e.get("row_id")
             if isinstance(rid, int) and ("cigarette", rid) not in existing and rid not in seen_cigarette:
                 seen_cigarette.add(rid)
                 cigarette_candidates.setdefault(report.report_date, set()).add(rid)
 
+    # A line matched on its own date wins over an earlier cross-date match of the same line (the
+    # own-date file was uploaded later): that cross-date match is undone and its entry checked again.
+    affected: set[date] = set()
+    released = 0
     for m in db.query(CarryForwardMatch).all():
-        if m.evidence_key:
-            (used_bank if m.source == "bank_statement" else used_challan).add(m.evidence_key)
+        if not m.evidence_key:
+            continue
+        same_day = used_bank if m.source == "bank_statement" else used_challan
+        if m.evidence_key in same_day:
+            if m.report_date:
+                affected.add(m.report_date)
+                pool = collection_candidates if m.target == "collection" else cigarette_candidates
+                pool.setdefault(m.report_date, set()).add(m.row_id)
+            if m.evidence_date:
+                affected.add(m.evidence_date)
+            db.delete(m)
+            released += 1
+            continue
+        (used_bank if m.source == "bank_statement" else used_challan).add(m.evidence_key)
+    if released:
+        db.flush()
 
     now = datetime.now(timezone.utc)
-    affected: set[date] = set()
     matched = {"collection": 0, "cigarette": 0}
     # Rows of one cheque group may share one bank credit / challan; a different group may not.
     claims: dict[tuple[str, str], tuple] = {}
@@ -309,14 +337,17 @@ def _match_evidence(db, actor_id: int | None) -> dict:
             how = how.replace("Rerun · ", "")
             stored = {
                 **info,
-                "matched_by": f"Rerun all · {how} · {where} {fmt_date(evidence_day) or ''}".strip(),
+                **({"bank_row_id": evidence.real_id, "bank_upload_id": evidence.upload_id, "bank_role": evidence.role}
+                   if kind == "bank" else {}),
+                "matched_by": f"Across dates · {how} · {where} {fmt_date(evidence_day) or ''}".strip(),
                 "rerun_all": True,
                 "evidence_date": evidence_day.isoformat() if evidence_day else None,
                 "cross_date": bool(evidence_day and evidence_day != day),
             }
             db.add(CarryForwardMatch(
                 target="collection", row_id=row.id, row_upload_id=row.upload_id, report_date=day,
-                source=info.get("source"), evidence_row_id=evidence.id, evidence_upload_id=evidence.upload_id,
+                source=info.get("source"), evidence_row_id=getattr(evidence, "real_id", evidence.id),
+                evidence_upload_id=evidence.upload_id,
                 evidence_key=key, evidence_date=evidence_day, info=jsonable_encoder(stored), matched_at=now,
                 matched_by=actor_id,
             ))
@@ -354,9 +385,11 @@ def _match_evidence(db, actor_id: int | None) -> dict:
                 "pending": False,
                 "bank_reason": None,
                 "bank_transaction_no": entry.get("bank_transaction_no"),
-                "bank_matched_by": f"Rerun all · {how} · bank statement {fmt_date(evidence_day) or ''}".strip(),
+                "bank_matched_by": f"Across dates · {how} · bank statement {fmt_date(evidence_day) or ''}".strip(),
                 "bank_row_number": entry.get("bank_row_number"),
-                "bank_row_id": evidence.id,
+                "bank_row_id": evidence.real_id,
+                "bank_upload_id": evidence.upload_id,
+                "bank_role": evidence.role,
                 "brt": {"vr_no": entry.get("vr_no"), "vr_date": entry.get("vr_date")},
                 "matched_rerun_all": True,
                 "evidence_date": evidence_day.isoformat() if evidence_day else None,
@@ -364,7 +397,7 @@ def _match_evidence(db, actor_id: int | None) -> dict:
             }
             db.add(CarryForwardMatch(
                 target="cigarette", row_id=register.id, row_upload_id=register.upload_id, report_date=day,
-                source="bank_statement", evidence_row_id=evidence.id, evidence_upload_id=evidence.upload_id,
+                source="bank_statement", evidence_row_id=evidence.real_id, evidence_upload_id=evidence.upload_id,
                 evidence_key=key, evidence_date=evidence_day, info=jsonable_encoder(stored), matched_at=now,
                 matched_by=actor_id,
             ))
@@ -382,12 +415,13 @@ def _match_evidence(db, actor_id: int | None) -> dict:
             "cigarette": sum(len(v) for v in cigarette_candidates.values()),
         },
         "bank_rows_checked": len(bank_keyed),
+        "released": released,
         "challan_rows_checked": len(challan_keyed),
         "affected_dates": sorted(d.isoformat() for d in affected),
     }
 
 
-def rerun_all(db, actor: Actor) -> dict:
+def rerun_all(db, actor: Actor, action: str = "carry.rerun_all") -> dict:
     """Match every date's carry forward entries against all evidence, rebuild the reports of the
     dates involved, and return the refreshed all-dates list."""
     outcome = _match_evidence(db, actor.user_id)
@@ -407,7 +441,7 @@ def rerun_all(db, actor: Actor) -> dict:
             db.rollback()
             logger.exception("Rerun all: could not rebuild the report for %s", iso)
             failed.append(iso)
-    audit.record(db, actor, "carry.rerun_all", entity_type="carry_forward", meta={
+    audit.record(db, actor, action, entity_type="carry_forward", meta={
         **{k: v for k, v in outcome.items() if k != "affected_dates"},
         "affected_dates": outcome["affected_dates"], "refreshed_dates": refreshed, "failed_dates": failed,
     })

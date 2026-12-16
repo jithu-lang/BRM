@@ -546,11 +546,27 @@ export function ReportProvider({ children }) {
         else if (present >= 1 && can.reconcile) await runReconcile('reconcile-four-files', false, byRole, day, { auto: true, quiet: true })
       } catch { /* can retry reconciliation from the saved date */ }
     }
+    // Then every new entry, and every older carry forward entry, against the bank statements and
+    // challans of all dates (a payment often reaches the bank a day or more before or after its
+    // voucher date). No Rerun all needed; the button stays for edge cases.
+    let acrossDates = 0
+    if (can.edit) {
+      setUploadQueue(prev => ({ ...prev, matching: 'all dates (carry forward)' }))
+      try {
+        const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/carry-forward/auto-match`, { method: 'POST', cache: 'no-store' })
+        const { data } = await parseResponse(response)
+        if (response.ok && data) {
+          setAllCarry(data)
+          acrossDates = safeNumber(data.rerun_all?.collection_matched) + safeNumber(data.rerun_all?.cigarette_matched)
+        }
+      } catch { /* the dates are reconciled; Rerun all can repeat this step */ }
+    }
     batchRef.current = false
     refreshDates()
     loadAllCarry(true)
     setUploading(false)
-    setUploadQueue(prev => ({ ...prev, items: log, phase: 'done', matching: '', summary: `${describeBatch()} · ${orderedDays.map(day => formatDay(day, false)).join(', ')}`, days: orderedDays }))
+    const acrossText = acrossDates ? ` · ${acrossDates} carry forward ${acrossDates === 1 ? 'entry' : 'entries'} matched across dates` : ''
+    setUploadQueue(prev => ({ ...prev, items: log, phase: 'done', matching: '', summary: `${describeBatch()} · ${orderedDays.map(day => formatDay(day, false)).join(', ')}${acrossText}`, days: orderedDays }))
     // After an upload the page shows what did not match the bank statement — refreshed once.
     if (!compareKey) setViewState('mismatch')
     if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])

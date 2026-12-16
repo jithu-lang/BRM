@@ -51,6 +51,46 @@ def challan_signature(row: ChallanRow) -> str:
     ))
 
 
+BANK_TABLE_ROLES = ("bank_statement", "tmb_bank_statement", "hdfc_bank_statement")
+_BANK_FIELDS = ("upload_id", "sheet_name", "row_number", "statement_date", "value_date", "statement_day", "chq_no",
+                "remarks", "py_no", "particulars", "debit", "credit", "balance", "raw_json")
+
+
+class BankEvidence:
+    """A bank statement line from any of the bank tables (plain / TMB / HDFC).
+
+    Each table numbers its rows separately, so a row id alone is ambiguous once lines of several
+    tables are pooled. `id` here is unique across the pool (the matchers key on it); `real_id` and
+    `upload_id` point at the stored row."""
+    __slots__ = ("id", "real_id", "role") + _BANK_FIELDS
+
+    def __init__(self, pool_id: int, role: str, row: Any):
+        self.id, self.real_id, self.role = pool_id, row.id, role
+        for name in _BANK_FIELDS:
+            setattr(self, name, getattr(row, name, None))
+
+
+def bank_evidence(db) -> tuple[list[BankEvidence], dict[tuple[str, int], int]]:
+    """Every stored bank statement line of every date and bank, plus (upload_id, row id) -> pool id.
+    Bank total / balance rows are left out."""
+    from app.modules.sources.repository import ROLE_MODELS
+    from app.modules.uploads.parsing.roles import is_bank_total_row
+
+    pool: list[BankEvidence] = []
+    pool_id_of: dict[tuple[str, int], int] = {}
+    for role in BANK_TABLE_ROLES:
+        model = ROLE_MODELS[role]
+        for row in db.query(model).order_by(model.upload_id, model.id).all():
+            raw = row.raw_json if isinstance(getattr(row, "raw_json", None), dict) else {
+                "remarks": row.remarks, "particulars": row.particulars, "py_no": row.py_no, "chq_no": row.chq_no}
+            if is_bank_total_row(raw):
+                continue
+            item = BankEvidence(len(pool) + 1, role, row)
+            pool.append(item)
+            pool_id_of[(str(row.upload_id), row.id)] = item.id
+    return pool, pool_id_of
+
+
 def evidence_keys(rows: list, signature) -> tuple[dict[str, Any], dict[int, str]]:
     """Give every evidence row a key that is the same for the same row in another upload copy.
 

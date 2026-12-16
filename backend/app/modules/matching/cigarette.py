@@ -22,9 +22,9 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
         equals Ins.Amount, and the dd/mm agrees with the bank date when one is available.
     Only the BRT number (Vr.No) and its date (Vr.Dt) are surfaced.
 
-    rerun=True adds a second chance for the entries still unmatched: the register reference
-    (last 4 digits / instrument) may sit anywhere in the bank remarks, and the credit must equal
-    the Debit amount and agree with the dd/mm date when the register gives one.
+    rerun=True (Rerun / the automatic match across dates) uses the same rules: no looser second
+    chance. Every module matches on the last 4 digits of the transaction id + amount, or the
+    cheque number + amount.
     """
     customers: dict[str, list[str]] = {}
     customer_codes: dict[str, list[str]] = {}
@@ -130,34 +130,20 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
             if pick:
                 bank_entry, bank_by = pick[0], "UTR last 4 + amount"
         if bank_entry is None:
-            # Fallback: the instrument number itself equals the bank Chq No, or appears in the
-            # bank remarks, and the credit equals the amount.
+            # Cheque: the instrument number equals the bank Chq No, or a whole number in the bank
+            # remarks (leading zeros ignored, never part of a longer number), and the credit equals
+            # the amount.
             ins_key = gkey(ins)
-            if len(ins_key) >= 4:
+            cheque = _cheque_number(ins)
+            if len(ins_key) >= 4 or cheque:
                 for e in bank_credits:
                     if getattr(e["row"], "id", None) in used_bank or not amount_ok(e["credit"]):
                         continue
-                    if (e["chq_key"] and e["chq_key"] == ins_key) or (len(ins_key) >= 6 and ins_key in e["remarks_key"]):
+                    if (e["chq_key"] and e["chq_key"] == ins_key) or (cheque and _cheque_in_line(cheque, e)):
                         bank_entry, bank_by = e, "Instrument no + amount"
                         break
-        if bank_entry is None and rerun:
-            # Rerun: look for the register reference anywhere in the bank remarks / Chq No.
-            ins_key = gkey(ins)
-            digits = re.sub(r"\D", "", ins)
-            tokens = [t for t in dict.fromkeys([
-                parsed["last4"] if parsed else "",
-                ins_key if len(ins_key) >= 4 else "",
-                digits[-4:] if len(digits) >= 4 else "",
-            ]) if t]
-            day_month = (parsed["day"], parsed["month"]) if parsed and parsed["day"] else None
-            second = [
-                e for e in bank_credits
-                if getattr(e["row"], "id", None) not in used_bank and amount_ok(e["credit"])
-                and any(t in e["remarks_key"] or t == e["chq_key"] for t in tokens)
-                and (not day_month or not e["dates"] or day_month in e["dates"])
-            ]
-            if second:
-                bank_entry, bank_by, matched_on_rerun = second[0], "Rerun: reference in remarks + amount + date", True
+        # (No looser second chance on Rerun / the automatic match: the same rule as every module,
+        #  last 4 digits of the transaction id + amount, or the cheque number + amount.)
         if bank_entry is not None:
             used_bank.add(getattr(bank_entry["row"], "id", None))
             by_bank[bank_entry["row"].id] = brt
@@ -167,9 +153,10 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
         if bank_entry is None:
             ins_key = gkey(ins)
             remark_hit = (bank_by_last4.get(parsed["last4"]) or [None])[0] if parsed else None
-            if remark_hit is None and len(ins_key) >= 6:
+            cheque = _cheque_number(ins)
+            if remark_hit is None and (len(ins_key) >= 4 or cheque):
                 remark_hit = next((e for e in bank_credits
-                                   if (e["chq_key"] and e["chq_key"] == ins_key) or ins_key in e["remarks_key"]), None)
+                                   if (e["chq_key"] and e["chq_key"] == ins_key) or (cheque and _cheque_in_line(cheque, e))), None)
             amount_hit = next((e for e in bank_credits if amount_ok(e["credit"])), None)
             if remark_hit and amount_hit:
                 bank_reason = "Remarks and amount are on bank lines already matched to other entries"
@@ -219,3 +206,19 @@ def build_cig_matches(cig_rows: list[Any], collection_rows: list[Any], bank_rows
             "rerun_newly_matched": sum(1 for e in entries if e["matched_on_rerun"]),
         },
     }
+
+
+def _cheque_number(ins: str) -> str | None:
+    """A plain cheque number (digits only, e.g. 001944 -> 1944); None for transfer references."""
+    text = str(ins or "").strip()
+    return (text.lstrip("0") or "0") if re.fullmatch(r"\d{4,}", text) else None
+
+
+def _cheque_in_line(number: str, entry: dict) -> bool:
+    """The cheque number equals the bank Chq No or a whole number in the remarks (a 4-digit one may
+    also be the last 4 digits of the transaction id)."""
+    if str(entry.get("chq") or "").strip().lstrip("0") == number:
+        return True
+    if len(number) <= 4 and entry.get("txn") and txn_last4(entry["txn"]) == number.zfill(4):
+        return True  # a 4-digit instrument is the last 4 of the transaction id (as in Tally)
+    return any(run.lstrip("0") == number for run in re.findall(r"\d+", entry.get("remarks") or ""))

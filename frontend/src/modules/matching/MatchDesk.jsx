@@ -119,6 +119,8 @@ function ScoreRing({ score }) {
 }
 
 // ---- The desk -----------------------------------------------------------------------------------
+const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
 export default function MatchDesk() {
   const { can } = useAuth()
   const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow } = useReport()
@@ -143,12 +145,26 @@ export default function MatchDesk() {
   const inBookDays = useCallback(item => bookDays.includes(item.reportDate) || bookDays.includes(isoOf(item.date)), [bookDays])
   const bySource = item => bookSource === 'all' || item.source === bookSource
 
+  // The bank line a match points at, as a key of the lines shown. The date's "Bank statement" is
+  // usually the TMB / HDFC upload itself, so a Tally match recorded on a TMB / HDFC line is the same
+  // line of the Bank statement tab when that line has the same row, remarks and amount.
+  const lineByKey = useMemo(() => new Map(bank.lines.map(l => [l.key, l])), [bank.lines])
+  const linkKey = useCallback(link => {
+    if (!link || link.id == null) return null
+    const own = `${link.source}:${link.id}`
+    if (bankSource !== 'bank_statement' || (link.source !== 'tmb' && link.source !== 'hdfc')) return own
+    const line = lineByKey.get(`bank_statement:${link.id}`)
+    const same = line && Math.abs((line.amount || 0) - (link.amount || 0)) < 0.01 && plain(line.remarks) === plain(link.remarks)
+    return same ? line.key : own
+  }, [bankSource, lineByKey])
+  const onThisBank = useCallback(item => (linkKey(item.link) || '').startsWith(`${bankSource}:`), [linkKey, bankSource])
+
   // Bank lines already taken by a match (reconciliation, Statement of Account / Tally rules, or by hand).
   const takenBank = useMemo(() => {
     const keys = new Set(bankKeys)
-    books.matched.forEach(item => { if (item.link?.id != null) keys.add(`${item.link.source}:${item.link.id}`) })
+    books.matched.forEach(item => { const key = linkKey(item.link); if (key) keys.add(key) })
     return keys
-  }, [books.matched, bankKeys])
+  }, [books.matched, bankKeys, linkKey])
 
   // ---- Mismatched face rows
   const openBank = useMemo(() => bank.lines.filter(l => !l.autoMatched && !takenBank.has(l.key)), [bank.lines, takenBank])
@@ -158,10 +174,9 @@ export default function MatchDesk() {
   // ---- Matched face: pairs (book entry, bank line) of the selected bank source
   const pairs = useMemo(() => {
     if (!matchedMode) return []
-    const lineByKey = new Map(bank.lines.map(l => [l.key, l]))
     const used = new Set()
-    const out = books.matched.filter(inBookDays).filter(bySource).filter(item => item.link?.source === bankSource).map(book => {
-      const key = `${bankSource}:${book.link.id}`
+    const out = books.matched.filter(inBookDays).filter(bySource).filter(onThisBank).map(book => {
+      const key = linkKey(book.link)
       used.add(key)
       const line = lineByKey.get(key) || {
         key: `stub:${book.key}`, source: bankSource, id: book.link.id, stub: true, date: book.link.date || '', isoDate: isoOf(book.link.date),
@@ -178,7 +193,7 @@ export default function MatchDesk() {
       }))
     }
     return out.sort((a, b) => String(a.line.isoDate).localeCompare(String(b.line.isoDate)) || a.line.amount - b.line.amount)
-  }, [matchedMode, bank.lines, books.matched, inBookDays, bookSource, bankSource, takenBank])
+  }, [matchedMode, bank.lines, lineByKey, books.matched, inBookDays, bookSource, bankSource, takenBank, onThisBank, linkKey])
 
   // ---- Selection
   const [sel, setSel] = useState(null)      // { side: 'bank' | 'books', key }
@@ -344,9 +359,9 @@ export default function MatchDesk() {
   )
 
   const bookCounts = useMemo(() => {
-    const list = matchedMode ? books.matched.filter(inBookDays).filter(i => i.link?.source === bankSource) : openBooksAll
+    const list = matchedMode ? books.matched.filter(inBookDays).filter(onThisBank) : openBooksAll
     return list.reduce((n, i) => ({ ...n, [i.source]: (n[i.source] || 0) + 1, all: n.all + 1 }), { all: 0 })
-  }, [matchedMode, books.matched, inBookDays, bankSource, openBooksAll])
+  }, [matchedMode, books.matched, inBookDays, onThisBank, openBooksAll])
   const bookSources = [{ key: 'all', label: 'All', count: bookCounts.all }, ...SOURCES.filter(s => bookCounts[s.key]).map(s => ({ key: s.key, label: s.short, count: bookCounts[s.key] }))]
   const bankTotal = bankShown.reduce((t, r) => t + (r.amount || 0), 0)
   const bookTotal = bookShown.reduce((t, r) => t + (r.amount || 0), 0)
@@ -374,7 +389,7 @@ export default function MatchDesk() {
   }
 
   const bankPanel = (
-    <section key="bank" className={`compare-box desk-panel ${dragging === 'bank' ? 'is-dragging' : ''} ${dragging && dragging !== 'bank' ? 'can-drop' : ''}`} aria-label="Bank statement" {...panelDrop('bank')}>
+    <section key="bank" className={`compare-box desk-panel face-${matchedMode ? 'matched' : 'mismatched'} ${dragging === 'bank' ? 'is-dragging' : ''} ${dragging && dragging !== 'bank' ? 'can-drop' : ''}`} aria-label="Bank statement" {...panelDrop('bank')}>
       <div className="compare-box-head">
         <span><Icon name="bank" size={18} /> Bank statement <em className={`face-tag ${matchedMode ? 'ok' : 'bad'}`}>{face}</em></span>
         <div className="compare-head-actions">
@@ -395,7 +410,7 @@ export default function MatchDesk() {
     </section>
   )
   const bookPanel = (
-    <section key="books" className={`compare-box desk-panel ${dragging === 'books' ? 'is-dragging' : ''} ${dragging && dragging !== 'books' ? 'can-drop' : ''}`} aria-label={`${face} book entries`} {...panelDrop('books')}>
+    <section key="books" className={`compare-box desk-panel face-${matchedMode ? 'matched' : 'mismatched'} ${dragging === 'books' ? 'is-dragging' : ''} ${dragging && dragging !== 'books' ? 'can-drop' : ''}`} aria-label={`${face} book entries`} {...panelDrop('books')}>
       <div className="compare-box-head">
         <span><Icon name="layers" size={18} /> Books <em className={`face-tag ${matchedMode ? 'ok' : 'bad'}`}>{face}</em></span>
         <div className="compare-head-actions">{handle('books')}</div>

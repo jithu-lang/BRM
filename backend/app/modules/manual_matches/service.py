@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from app.modules.audit import service as audit
 from app.modules.bank_accounts.lines import bank_lines
+from app.modules.uploads.service import latest_uploads_for_date
 from app.modules.manual_matches.models import ManualMatch
 
 BOOK_SOURCES = {"collection", "receipt", "tmb", "hdfc", "tally"}
@@ -63,8 +64,14 @@ def create_match(db, actor, payload) -> dict:
     if existing is not None:
         raise HTTPException(status_code=409, detail=f"This entry is already matched by hand ({existing.match_uid}).")
     bank_day = date.fromisoformat(payload.bank_date)
+    roles = {role}
+    if role == "bank_statement":
+        # The date's bank statement is usually a TMB / HDFC upload; its lines are listed under that bank.
+        alias = (latest_uploads_for_date(db, bank_day).get("bank_statement") or {}).get("source_role")
+        if alias:
+            roles.add(alias)
     line = next((item for item in bank_lines(db, bank_day, bank_day)
-                 if item["role"] == role and item["id"] == payload.bank_row_id), None)
+                 if item["role"] in roles and item["id"] == payload.bank_row_id), None)
     if line is None:
         raise HTTPException(status_code=404, detail="That bank statement line is no longer in the current upload for its date.")
     book_day = date.fromisoformat(payload.book_date) if payload.book_date else None

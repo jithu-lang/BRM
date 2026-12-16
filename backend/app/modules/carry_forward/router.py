@@ -1,4 +1,4 @@
-"""/api/bank-reconciliation/carry-forward/*  (paths unchanged; /all and /rerun-all added)."""
+"""/api/bank-reconciliation/carry-forward/*  (paths unchanged; /all, /rerun-all and /auto-match added)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -78,3 +78,14 @@ def rerun_all(response: Response, user: CurrentUser = Depends(can_edit), _=Depen
     """Match every date's carry forward entries against all uploaded bank statements and challans."""
     response.headers["Cache-Control"] = NO_STORE
     return service.rerun_all(db, user.actor)
+
+
+@router.post("/auto-match")
+def auto_match(response: Response, user: CurrentUser = Depends(can_edit), _=Depends(rate_limit("reconcile")),
+               db=Depends(get_db)):
+    """Run automatically after every upload batch (the page calls it once the dates are reconciled):
+    the new entries and every older carry forward entry are matched against the bank statements and
+    challans of all dates. Same work as Rerun all; it uses the reconcile limit so uploads are not
+    held back by the Rerun all limit."""
+    response.headers["Cache-Control"] = NO_STORE
+    return service.rerun_all(db, user.actor, action="carry.auto_match")

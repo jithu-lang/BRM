@@ -148,7 +148,7 @@ export default function MismatchPage({ compact = false }) {
   }
 
   return (
-    <section className={`panel mismatch-panel ${compact ? 'compact' : ''}`} aria-label="Mismatched entries">
+    <section className={`panel mismatch-panel face-${face === 'matched' ? 'matched' : 'mismatched'} ${compact ? 'compact' : ''}`} aria-label={face === 'matched' ? 'Matched entries' : 'Mismatched entries'}>
       {!compact && <SourceCards totals={perSource} value={source} onChange={setSource} />}
       {compact && (
         <div className="compact-sources" role="group" aria-label="Show entries from">

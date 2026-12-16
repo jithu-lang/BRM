@@ -677,8 +677,19 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
    ========================================================================================= */
 .ui .mismatch-panel, .ui .carry-panel { background: var(--green-card); box-shadow: none; padding: 26px 26px 22px; }
 .ui .mismatch-panel.compact, .ui .carry-panel.compact { background: transparent; padding: 4px; }
-.ui .panel.tone-questions { background: var(--green-card); }
-.ui .compare-box.questions { background: var(--green-card); }
+/* Mismatched tables sit on red (pink), matched tables on green: panels follow the top bar's face */
+.ui .compare-box.questions.face-matched, .ui .desk-panel.face-matched, .ui .mismatch-panel.face-matched:not(.compact) { background: var(--green-card); }
+.ui .compare-box.questions.face-mismatched, .ui .desk-panel.face-mismatched, .ui .mismatch-panel.face-mismatched:not(.compact), .ui .carry-panel:not(.compact) { background: var(--pink-card); }
+
+/* Module tables: each row red (mismatch) or green (matched), the same in every module */
+.ui .bill-table tbody tr.row-ok td { background: #edf7ef; }
+.ui .bill-table tbody tr.row-bad td { background: #fdeef0; }
+.ui .bill-table tbody tr.row-ok:hover td { background: #e2f2e6; }
+.ui .bill-table tbody tr.row-bad:hover td { background: #fbe3e6; }
+.ui .bill-table tbody tr.row-ok td:first-child { box-shadow: inset 4px 0 0 #6fbf8b; }
+.ui .bill-table tbody tr.row-bad td:first-child { box-shadow: inset 4px 0 0 rgba(192, 57, 43, .7); }
+.ui .bill-table tbody tr.row-ok:hover td:first-child { box-shadow: inset 4px 0 0 #6fbf8b, 0 12px 18px -14px rgba(17, 21, 19, .35); }
+.ui .bill-table tbody tr.row-bad:hover td:first-child { box-shadow: inset 4px 0 0 rgba(192, 57, 43, .7), 0 12px 18px -14px rgba(17, 21, 19, .35); }
 
 /* Entry rows (Mismatched / Carry forward): pending entries in grey */
 .ui .entry-row.muted::before { background: #9aa39e; }
@@ -778,12 +789,13 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 .ui .flip-pill.is-matched .flip-card { transform: rotateY(180deg); }
 .ui .flip-face { position: absolute; inset: 0; width: 100%; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 0; border-radius: 999px; font: 700 14px var(--font); cursor: pointer; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: box-shadow .2s; }
 .ui .flip-face.front { background: #2c302e; color: #fff; }
-.ui .flip-face.back { background: #1f5c48; color: #fff; transform: rotateY(180deg); }
+.ui .flip-face.back { background: #dcefd8; color: #1f5c48; box-shadow: inset 0 0 0 1.5px #a3d2ab; transform: rotateY(180deg); }
 .ui .flip-pill:not(.active) .flip-face.front { background: #4a4f4c; }
-.ui .flip-pill:not(.active) .flip-face.back { background: #2f7d5f; }
+.ui .flip-pill:not(.active) .flip-face.back { background: #e8f4e5; color: #2f6b52; }
+.ui .flip-pill.active .flip-face.back { box-shadow: inset 0 0 0 1.5px #a3d2ab, 0 6px 16px rgba(31, 92, 72, .18); }
 .ui .flip-pill.active .flip-face { box-shadow: 0 6px 16px rgba(17, 21, 19, .25); }
 .ui .flip-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff8a7d; box-shadow: 0 0 0 3px rgba(255, 138, 125, .25); }
-.ui .flip-face.back .flip-dot { background: var(--lime); box-shadow: 0 0 0 3px rgba(227, 243, 92, .3); }
+.ui .flip-face.back .flip-dot { background: #2f9e5f; box-shadow: 0 0 0 3px rgba(47, 158, 95, .22); }
 .ui .flip-btn { width: 38px; min-width: 0; height: 38px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--lime); color: var(--lime-ink); cursor: pointer; box-shadow: 0 4px 12px rgba(190, 210, 40, .4); transition: transform .2s; }
 .ui .flip-btn:hover { transform: rotate(-20deg) scale(1.06); }
 .ui .flip-btn.spin { animation: uno-spin .6s cubic-bezier(.3, 1.4, .5, 1); }
