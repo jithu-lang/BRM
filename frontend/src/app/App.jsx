@@ -176,6 +176,8 @@ function Notifications({ uploadedCount, effectiveEdits, message, error, setView 
 
 function Shell() {
   const { user, logout, can } = useAuth()
+  const [compareSwapped, setCompareSwapped] = useState(false)
+  const [draggingPanel, setDraggingPanel] = useState('')
   const {
     reportDate,
     dates,
@@ -209,6 +211,51 @@ function Shell() {
     ownFileMissing,
     allTotal,
   } = useReport()
+  useEffect(() => { setCompareSwapped(false) }, [compareKey])
+
+  function startPanelDrag(panel, event) {
+    event.dataTransfer.setData('text/brm-panel', panel)
+    event.dataTransfer.effectAllowed = 'move'
+    setDraggingPanel(panel)
+  }
+  function acceptPanelDrop(event) {
+    if (Array.from(event.dataTransfer?.types || []).includes('text/brm-panel')) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+    }
+  }
+  function dropPanel(target, event) {
+    const source = event.dataTransfer.getData('text/brm-panel')
+    if (!source) return
+    event.preventDefault()
+    if (source !== target) setCompareSwapped(value => !value)
+    setDraggingPanel('')
+  }
+  const modulePanel = (
+    <section key="module" className={`compare-box ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
+      onDragOver={acceptPanelDrop} onDrop={event => dropPanel('module', event)}>
+      <div className="compare-box-head">
+        <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
+        <div className="compare-head-actions">
+          <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
+          <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('module', event)} onDragEnd={() => setDraggingPanel('')}
+            title="Drag this table left or right" aria-label="Drag module table">⠿</span>
+        </div>
+      </div>
+      <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
+    </section>
+  )
+  const mismatchPanel = (
+    <section key="mismatch" className={`compare-box questions ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
+      onDragOver={acceptPanelDrop} onDrop={event => dropPanel('mismatch', event)}>
+      <div className="compare-box-head">
+        <span><Icon name="layers" size={18} /> Mismatched</span>
+        <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('mismatch', event)} onDragEnd={() => setDraggingPanel('')}
+          title="Drag this table left or right" aria-label="Drag mismatched table">⠿</span>
+      </div>
+      <div className="compare-scroll"><MismatchPage compact /></div>
+    </section>
+  )
   // Admin / account pages are not about one report date: no date filter or report notices there.
   const adminView = DATELESS_VIEWS.has(view) && view !== 'upload'
   // An admin-only page opened from a bookmark by a non-admin goes back to Upload.
@@ -281,16 +328,7 @@ function Shell() {
 
         {compareKey ? (
           <div className="compare-grid">
-            <section className="compare-box" aria-label={NAV.find(n => n.key === compareKey)?.label}>
-              <div className="compare-box-head">
-                <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
-                <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
-              </div>
-              <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
-            </section>
-            <section className="compare-box questions" aria-label="Mismatched entries">
-              <div className="compare-scroll"><MismatchPage compact /></div>
-            </section>
+            {compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}
           </div>
         ) : view === 'mismatch' ? <MismatchPage /> : (
           <>

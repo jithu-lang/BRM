@@ -23,6 +23,7 @@ export default function DataTable({
   toolbarLeading,
   comparisonToolbar = false,
   countLabel,
+  showColumnFilters = true,
   onVisibleRows,
   csvDate,
   tableClassName = '',
@@ -108,7 +109,7 @@ export default function DataTable({
               {columns.map(c => (
                 <th key={c.key} aria-label={c.ariaLabel} className={[c.center && 'center', c.noFilter && 'narrow', c.hideHeader && 'icon-only-header'].filter(Boolean).join(' ') || undefined} onClick={c.noFilter ? undefined : () => toggleSort(c.key)}>
                   {!c.hideHeader && <div className="th-label">{c.label}{!c.noFilter && <span className={`sort${sort.key === c.key ? ' active' : ''}`}>{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▴▾'}</span>}</div>}
-                  {!c.noFilter && <input
+                  {!c.noFilter && showColumnFilters && <input
                     aria-label={`Filter ${c.label}`}
                     placeholder="Filter…"
                     value={filters[c.key] || ''}

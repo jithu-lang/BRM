@@ -3,6 +3,30 @@ import { RefGlow } from '../../components/cells'
 import { PendingLine } from '../../components/PendingLine'
 import { brtLabel, display, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
+import { StatusBadge, statusLabel } from '../../components/StatusColumn'
+
+// The narrower Bank Statement table shown beside Mismatched.
+export function buildComparisonBankColumns(names = []) {
+  const find = pattern => names.find(name => pattern.test(String(name).trim()))
+  const dateName = find(/^((value|txn|tran|trans|transaction|statement|posting|post|book|booking)[\s_.-]*)?(date|dt)$/i)
+  const remarksName = names.find(name => /remark|narration|description|particular/i.test(name))
+  const normalize = name => String(name).toLowerCase().replace(/[^a-z0-9#]/g, '')
+  const chequeName = names.find(name => /^(chq|cheque|check)(no|number|#)?$/.test(normalize(name)))
+    || names.find(name => /instrument.*(no|number)/i.test(name))
+    || names.find(name => /(chq|cheque|check)/i.test(name))
+    || find(/instrument/i)
+  const debitName = find(/^(debit( amount)?|withdrawal(s)?([\s_.-]*(amt|amount))?\.?)$/i)
+  const creditName = find(/^(credit( amount)?|deposit(s)?([\s_.-]*(amt|amount))?\.?)$/i)
+  const value = (row, name) => name && has(row.values?.[name]) ? String(row.values[name]) : ''
+  return [
+    { key: 'comparison-date', label: 'Date', text: row => value(row, dateName), render: row => value(row, dateName) || <span className="none">—</span> },
+    { key: 'comparison-remarks', label: 'Remarks', text: row => value(row, remarksName), render: row => <span className="wrap">{value(row, remarksName) || '—'}</span> },
+    { key: 'comparison-cheque', label: 'Chq No', text: row => value(row, chequeName), render: row => value(row, chequeName) || <span className="none">—</span> },
+    { key: 'comparison-debit', label: 'Debit', text: row => value(row, debitName), render: row => value(row, debitName) || <span className="none">—</span> },
+    { key: 'comparison-credit', label: 'Credit', text: row => value(row, creditName), render: row => value(row, creditName) || <span className="none">—</span> },
+    { key: 'comparison-status', label: 'Status', text: row => statusLabel(row.match_status), render: row => <StatusBadge status={row.match_status} /> },
+  ]
+}
 
 // Shared bank statement layout for the reconciled, TMB and HDFC views.
 export function buildBankStatementColumns(names = []) {

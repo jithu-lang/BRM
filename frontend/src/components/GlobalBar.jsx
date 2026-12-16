@@ -64,8 +64,16 @@ export default function GlobalBar({ showDates = true, dateControl = null, minima
 }
 
 // ---- Date range -----------------------------------------------------------------------------
-export function DateRangeButton({ singlePill = false }) {
-  const { dates, rangeDates, setRangeDates, rangeActive, rangeLoading, reportDate, changeDate } = useReport()
+export function DateRangeButton({ singlePill = false, datesValue, onDatesChange, loading: controlLoading }) {
+  const report = useReport()
+  const { dates } = report
+  const controlled = Array.isArray(datesValue) && typeof onDatesChange === 'function'
+  const rangeDates = controlled ? datesValue : report.rangeDates
+  const setRangeDates = controlled ? onDatesChange : report.setRangeDates
+  const rangeActive = rangeDates.length > 1
+  const reportDate = controlled ? (rangeDates[rangeDates.length - 1] || report.reportDate) : report.reportDate
+  const changeDate = controlled ? day => onDatesChange([day]) : report.changeDate
+  const rangeLoading = controlled ? Boolean(controlLoading) : report.rangeLoading
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('range')
   const [from, setFrom] = useState(() => shiftDay(reportDate, -6))
@@ -78,6 +86,8 @@ export function DateRangeButton({ singlePill = false }) {
   useEffect(() => {
     if (!open) return undefined
     setPicked(new Set(rangeDates.length ? rangeDates : [reportDate]))
+    setFrom(rangeDates.length > 1 ? rangeDates[0] : shiftDay(reportDate, -6))
+    setTo(reportDate)
     const onDown = e => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
     const onKey = e => { if (e.key === 'Escape') setOpen(false) }
     window.addEventListener('mousedown', onDown); window.addEventListener('keydown', onKey)
@@ -89,6 +99,7 @@ export function DateRangeButton({ singlePill = false }) {
     if (!days.length) { setNote('No saved report dates in that selection.'); return }
     setNote('')
     setOpen(false)
+    if (controlled) { setRangeDates(days); return }
     if (days.length === 1) { setRangeDates([]); changeDate(days[0]); return }
     setRangeDates(days)
   }

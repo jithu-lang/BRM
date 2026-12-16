@@ -1,21 +1,52 @@
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import ModuleHeader from '../../components/ModuleHeader'
 import { BANK_ACCOUNTS } from '../../app/constants'
-import { useReport } from '../../app/ReportProvider'
+import { mergeReports, useReport } from '../../app/ReportProvider'
 import DataTable from '../../components/DataTable'
 import AccountSwitch from '../bankAccounts/AccountSwitch'
 import AccountEntriesTable from '../bankAccounts/AccountEntriesTable'
 import { DateRangeButton } from '../../components/GlobalBar'
+import { API_BASE, apiFetch } from '../../api/client'
+import { buildBankStatementColumns, buildComparisonBankColumns } from './bankStatementColumns'
 
 export default function BankPage({ compact = false }) {
   const [source, setSource] = useState('bank_statement')
   const bank = BANK_ACCOUNTS.find(account => account.key === source) || BANK_ACCOUNTS[0]
-  const { bankDetails, bankColumns, bankRows, restoring } = useReport()
+  const { bankDetails, bankColumns, bankRows, restoring, reportDate } = useReport()
+  const [tableDates, setTableDates] = useState(() => [reportDate])
+  const [tableReport, setTableReport] = useState(null)
+  const [tableLoading, setTableLoading] = useState(false)
+  const [tableError, setTableError] = useState('')
+  const tableDaysKey = tableDates.join(',')
+
+  useEffect(() => {
+    if (!compact) return undefined
+    let active = true
+    const days = tableDaysKey ? tableDaysKey.split(',') : [reportDate]
+    setTableLoading(true)
+    setTableError('')
+    Promise.all(days.map(async day => {
+      const response = await apiFetch(`${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`Could not load ${day} (HTTP ${response.status}).`)
+      const data = await response.json()
+      return { day, report: data.report || null }
+    }))
+      .then(states => { if (active) setTableReport(mergeReports(states)) })
+      .catch(error => { if (active) { setTableReport(null); setTableError(error?.message || 'Could not load this date.') } })
+      .finally(() => { if (active) setTableLoading(false) })
+    return () => { active = false }
+  }, [compact, tableDaysKey, reportDate])
+
   const options = [{ key: 'bank_statement', label: 'Bank statement' }, ...BANK_ACCOUNTS]
-  const rowCount = bankRows.length
-  const linkedCount = bankRows.filter(row => row.match_status === 'Matched').length
+  const displayedBankDetails = compact ? tableReport?.bank_statement_details : bankDetails
+  const displayedRows = compact ? (displayedBankDetails?.rows || []) : bankRows
+  const displayedColumns = useMemo(() => compact
+    ? buildComparisonBankColumns(displayedBankDetails?.columns || [])
+    : bankColumns, [compact, displayedBankDetails?.columns, bankColumns])
+  const rowCount = displayedRows.length
+  const linkedCount = displayedRows.filter(row => row.match_status === 'Matched').length
   const showingReconciled = source === 'bank_statement'
-  const visibleBankColumns = compact ? bankColumns.filter(column => !['Debit', 'Balance'].includes(column.label)) : bankColumns
+  const visibleBankColumns = displayedColumns
 
   return (
     <section className="panel register-panel">
@@ -35,13 +66,15 @@ export default function BankPage({ compact = false }) {
       {showingReconciled ? (
         <DataTable
           columns={visibleBankColumns}
-          rows={bankRows}
+          rows={displayedRows}
           csvName="bank-statement.csv"
           placeholder="Search any bank statement column…"
-          emptyText={restoring ? 'Loading…' : bankDetails?.upload?.file_name ? 'No bank statement entries for this date.' : 'No bank statement for this date.'}
-          minWidth={compact ? 760 : 1180}
-          toolbarLeading={compact && <DateRangeButton singlePill />}
+          emptyText={compact ? (tableLoading ? 'Loading…' : tableError || 'No bank statement entries for this date.') : (restoring ? 'Loading…' : bankDetails?.upload?.file_name ? 'No bank statement entries for this date.' : 'No bank statement for this date.')}
+          minWidth={compact ? undefined : 1180}
+          toolbarLeading={compact && <DateRangeButton singlePill datesValue={tableDates} onDatesChange={setTableDates} loading={tableLoading} />}
           comparisonToolbar={compact}
+          showColumnFilters={!compact}
+          tableClassName={compact ? 'comparison-bank-table' : ''}
           countLabel={compact ? (visibleRows => `${visibleRows.length.toLocaleString('en-IN')} lines · ${visibleRows.filter(row => row.match_status === 'Matched').length.toLocaleString('en-IN')} matched`) : undefined}
         />
       ) : (

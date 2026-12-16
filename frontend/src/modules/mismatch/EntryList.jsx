@@ -25,7 +25,7 @@ const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long l
 // The open entries as clean rows: a coloured edge (red unmatched, amber amount only), date, party,
 // the reference pill and the amount. Hovering a row shows where it comes from and why it is open.
 // showReportDate: Carry Forward lists every date, so each row also names its report date.
-export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false }) {
+export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
   const { can } = useAuth()
   const { setEditing, decorateRow, setView } = useReport()
   const [query, setQuery] = useState('')
@@ -61,7 +61,7 @@ export default function EntryList({ items, compact = false, showReportDate = fal
     <div className={`entry-list-wrap ${compact ? 'compact' : ''}`}>
       {search && (
         <div className="entry-toolbar">
-          {showDateRange && <DateRangeButton singlePill />}
+          {showDateRange && <DateRangeButton singlePill datesValue={dateValues} onDatesChange={onDateValuesChange} loading={dateLoading} />}
           <label className="mismatch-search">
             <Icon name="search" size={17} />
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search party, reference, amount…" aria-label="Search entries" />

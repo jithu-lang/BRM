@@ -8,12 +8,12 @@ import { useReport } from '../../app/ReportProvider'
 // its report_date). Follows the global location. Reloads when the date(s), location or that
 // document change.
 // enabled = false: nothing is requested (e.g. no such document uploaded).
-export function useBankEntries(bank, kind, enabled = true) {
+export function useBankEntries(bank, kind, enabled = true, datesOverride = null) {
   const reportDate = useContext(DateCtx)
   const { uploadedFiles, selectedLocation, rangeActive, rangeDates, dataVersion } = useReport()
   const role = `${bank}_${kind === 'receipt' ? 'receipt' : 'bank_statement'}`
   const uploadId = uploadedFiles?.[role]?.upload_id || ''
-  const days = rangeActive ? rangeDates : [reportDate]
+  const days = Array.isArray(datesOverride) ? datesOverride : rangeActive ? rangeDates : [reportDate]
   const daysKey = days.join(',')
   const [state, setState] = useState({ data: null, loading: false, error: '' })
 
