@@ -22,6 +22,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.auth.service import bootstrap_admin, cleanup_sessions
 from app.modules.bank_accounts.router import router as bank_accounts_router
 from app.modules.same_remarks.router import router as same_remarks_router
+from app.modules.manual_matches.router import router as manual_matches_router
 from app.modules.carry_forward.router import router as carry_forward_router
 from app.modules.reports.router import router as reports_router
 from app.modules.reports.service import backfill_report_uploads
@@ -88,7 +89,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=503, detail="Database connection failed") from exc
 
     for router in (tally_router, auth_router, uploads_router, reports_router, carry_forward_router, audit_router,
-                   bank_accounts_router, same_remarks_router):
+                   bank_accounts_router, same_remarks_router, manual_matches_router):
         app.include_router(router)
     return app
 

@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
@@ -7,7 +6,6 @@ import ModuleHeader from '../../components/ModuleHeader'
 import DataTable from '../../components/DataTable'
 import { RefGlow } from '../../components/cells'
 import { display, formatAmount, formatPlain } from '../../lib/format'
-import { statusColumn } from '../../components/StatusColumn'
 import { formatDay } from '../../lib/dates'
 
 const TONE = {
@@ -40,7 +38,10 @@ const CSV = [
   ['Credit', row => row.credit],
   ['Amount', row => row.amount],
   ['Instrument', row => row.instrument],
-  ['Status', row => row.match?.status],
+  ['Status', row => (row.match?.status === 'Not matched' ? 'Mismatch' : row.match?.status)],
+  ['Matched by', row => row.match?.matched_by],
+  ['Receipts with this instrument', row => row.match?.group_size],
+  ['Instrument total', row => row.match?.group_total],
   ['Bank Statement ID', row => row.match?.bank?.bank_statement_id],
   ['Collection number', row => row.match?.collection_number],
   ['BRT', row => row.match?.brt?.vr_no],
@@ -260,81 +261,81 @@ export default function TallyPage() {
     }
   }
 
+  // Same columns and look as the Food Collection table:
+  // Party | Voucher | Amount | Received | Collection number | Instrument/cheque (match pill) | edit | delete
   const columns = useMemo(() => {
     const dataColumns = [
       {
-        key: 'transaction_details',
-        label: 'Date / Particulars / Vch Type',
-        text: row =>
-          `${row.date || ''} ${row.particulars || ''} ${row.vch_type || ''}`,
+        key: 'party', label: 'Party',
+        text: row => [row.particulars, row.vch_type, row._sheet].filter(Boolean).join(' '),
         render: row => (
-          <div className="tally-particulars">
-            <small>
-              {row.voucher_date
-                ? formatDay(row.voucher_date, false)
-                : row.date || '—'}
-            </small>
+          <div className="cell">
             <b>{display(row.particulars)}</b>
-            <small>Receipt</small>
+            <span className="sub">{display(row.vch_type)}{row.dr_cr ? ` · ${row.dr_cr}` : ''}</span>
           </div>
         ),
       },
       {
-        key: 'vch_no',
-        label: 'Vch No.',
-        text: row => String(row.vch_no || ''),
-        render: row => row.vch_no || '—',
-      },
-      {
-        key: 'debit',
-        label: 'Debit',
-        numeric: true,
-        value: row => Number(row.debit) || 0,
-        text: row => String(row.debit || ''),
+        key: 'voucher', label: 'Voucher',
+        text: row => [row.date, row.vch_type, row.vch_no].filter(Boolean).join(' '),
+        value: row => Date.parse(row.voucher_date || '') || 0,
         render: row => (
-          <span className="amt">
-            {row.debit ? formatAmount(row.debit) : '—'}
-          </span>
+          <div className="cell">
+            <span className="sub">{row.voucher_date ? formatDay(row.voucher_date, false) : display(row.date)}</span>
+            <span className="sub">{display(row.vch_type)}</span>
+            <b>{display(row.vch_no)}</b>
+          </div>
         ),
       },
       {
-        key: 'credit',
-        label: 'Credit',
-        numeric: true,
-        value: row => Number(row.credit) || 0,
-        text: row => String(row.credit || ''),
+        key: 'amount', label: 'Amount', numeric: true, value: row => Number(row.amount) || 0,
+        text: row => String(row.amount ?? ''),
+        render: row => (row.amount ? <span className="amt">{formatAmount(row.amount)}</span> : <span className="none">—</span>),
+      },
+      {
+        key: 'received', label: 'Received', numeric: true, value: row => Number(row.match?.bank?.credit) || 0,
+        text: row => [row.match?.bank?.bank, row.match?.bank?.date, row.match?.bank?.credit].filter(Boolean).join(' '),
+        render: row => {
+          const bank = row.match?.bank
+          if (!bank) return <span className="none">—</span>
+          return (
+            <div className="cell">
+              <span className="sub">{bank.bank === 'Bank' ? 'Bank statement' : `${bank.bank} bank`}</span>
+              <span className="sub">{formatDay(bank.date, false)}</span>
+              <span className="money">{formatPlain(bank.credit)}</span>
+            </div>
+          )
+        },
+      },
+      {
+        key: 'collection_number', label: 'Collection number',
+        text: row => [row.match?.collection_number, row.match?.brt?.vr_no].filter(Boolean).join(' '),
         render: row => (
-          <span className="amt">
-            {row.credit ? formatAmount(row.credit) : '—'}
-          </span>
+          <div className="cell">
+            <b>{display(row.match?.collection_number)}</b>
+            {row.match?.brt?.vr_no && <span className="brt">{row.match.brt.vr_no}</span>}
+          </div>
         ),
       },
       {
-        key: 'instrument',
-        label: 'Instrument / Cheque',
-        text: row => [
-          getChequeNumber(row),
-          row.match?.bank?.bank_statement_id,
-          row.match?.status,
-          row.match?.bank?.remarks,
-        ].filter(Boolean).join(' '),
+        key: 'instrument', label: 'Instrument/cheque',
+        text: row => [getChequeNumber(row), row.match?.status, row.match?.reason, row.match?.bank?.remarks].filter(Boolean).join(' '),
         render: row => {
           const match = row.match || {}
           const bank = match.bank
           const chequeNumber = getChequeNumber(row)
-
-          // Bank line, its ID and the reason go into the hover tooltip.
+          // As in Food Collection: the pill shows the status; the reason and the bank line are in the hover tip.
           const tip = [
             match.reason,
-            bank && `${bank.bank} · ${formatDay(bank.date, false)} · ${formatPlain(bank.credit)}`,
-            bank && `Bank Statement ID ${bank.bank_statement_id}`,
-            bank && (bank.remarks || bank.chq_no) && [bank.remarks, bank.chq_no && `Chq ${bank.chq_no}`].filter(Boolean).join(' · '),
-            match.collection_number && `Collection ${match.collection_number}`,
+            match.matched_by && match.status === 'Matched' && `Matched by ${match.matched_by}`,
+            match.group_size > 1 && `${match.group_size} receipts share this instrument · total ${formatPlain(match.group_total)}`,
+            bank && [bank.remarks, bank.chq_no && `Chq ${bank.chq_no}`].filter(Boolean).join(' · '),
+            bank?.bank_statement_id != null && `Bank Statement ID ${bank.bank_statement_id}`,
           ].filter(Boolean).join('\n')
           return (
             <div className="cell">
-              <RefGlow tone={TONE[match.status] || 'muted'} label={match.status || 'Not checked'} reason={tip}>
-                <span>{chequeNumber || 'No instrument number'}</span>
+              <RefGlow tone={TONE[match.status] || 'muted'} label={match.status === 'Not matched' ? 'Mismatch' : match.status || 'Not checked'} reason={tip}>
+                {chequeNumber ? <b>{chequeNumber}</b> : <span className="none">No instrument</span>}
               </RefGlow>
             </div>
           )
@@ -342,47 +343,18 @@ export default function TallyPage() {
       },
     ]
 
-    // Status beside edit / delete: Matched / Amount matched / Unmatched.
-    dataColumns.push(statusColumn(row => row.match?.status, row => row.match?.reason))
-
     if (can?.admin) {
       dataColumns.push(
         {
-          key: 'edit',
-          label: '',
-          text: () => 'Edit',
-          noFilter: true,
-          hideHeader: true,
-          center: true,
+          key: 'edit', label: 'Edit', ariaLabel: 'Edit', text: () => '', noFilter: true, hideHeader: true, center: true,
           render: row => (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Edit this transaction"
-              title="Edit transaction"
-              onClick={() => handleEdit(row)}
-            >
-              ✎
-            </button>
+            <button type="button" className="icon-btn" aria-label="Correct the cheque number" title="Correct the cheque number" onClick={() => handleEdit(row)}>✎</button>
           ),
         },
         {
-          key: 'delete',
-          label: '',
-          text: () => 'Delete',
-          noFilter: true,
-          hideHeader: true,
-          center: true,
+          key: 'delete', label: 'Delete', ariaLabel: 'Delete', text: () => '', noFilter: true, hideHeader: true, center: true,
           render: row => (
-            <button
-              type="button"
-              className="icon-btn danger"
-              aria-label="Delete this transaction"
-              title="Delete transaction"
-              onClick={() => handleDelete(row)}
-            >
-              ×
-            </button>
+            <button type="button" className="icon-btn danger" aria-label="Delete this transaction" title="Delete transaction" onClick={() => handleDelete(row)}>×</button>
           ),
         }
       )
@@ -407,7 +379,7 @@ export default function TallyPage() {
         title="Tally"
         subtitle="Cheque in Hand Book receipts matched to the bank statement by amount and instrument number. Hover a cheque for the bank line it matched."
         tag=""
-        chip={summary ? `${summary.receipts} receipts · ${(summary.receipts || 0) - (summary.Matched || 0)} open` : ''}
+        chip={summary ? `${(summary.receipts || 0).toLocaleString('en-IN')} receipts · ${((summary.receipts || 0) - (summary.Matched || 0)).toLocaleString('en-IN')} mismatches` : ''}
       />
 
       {error && <div className="notice error">{error}</div>}
@@ -478,14 +450,13 @@ export default function TallyPage() {
                 ? 'Matching the receipts with the bank statement…'
                 : 'No Receipt vouchers in this sheet.'
             }
-            placeholder="Search date, particulars, voucher, instrument, bank ID…"
-            minWidth={1150}
-            tableClassName={
-              can?.admin
-                ? 'tally-table tally-table-admin'
-                : 'tally-table tally-table-viewer'
-            }
+            placeholder="Search party, voucher, instrument, bank line…"
+            minWidth={1100}
           />
+          <div className="footer-totals">
+            <span>Receipts <strong>{formatAmount(matches.rows.reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
+            <span>Matched <strong>{formatAmount(matches.rows.filter(r => r.match?.status === 'Matched').reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
+          </div>
 
           {editingRow && (
             <div

@@ -5,6 +5,9 @@ import ReceiptPage from '../modules/receipt/ReceiptPage'
 import TallyPage from '../modules/tally/TallyPage'
 import SameRemarksPage from '../modules/remarks/SameRemarksPage'
 import MismatchPage from '../modules/mismatch/MismatchPage'
+import { MatchProvider, useMatch } from '../modules/matching/MatchContext'
+import FlipPill from '../modules/matching/FlipPill'
+import MatchDesk from '../modules/matching/MatchDesk'
 import CarryPage from '../modules/carry/CarryPage'
 import HoverTip from '../components/HoverTip'
 import UploadTray from '../components/UploadTray'
@@ -31,7 +34,9 @@ const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt', 'tally', 'rema
 export default function App() {
   return (
     <ReportProvider>
-      <Shell />
+      <MatchProvider>
+        <Shell />
+      </MatchProvider>
     </ReportProvider>
   )
 }
@@ -76,9 +81,7 @@ function CompareTray() {
       onDragOver={e => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
       onDragLeave={() => setOver(false)}
       onDrop={e => { if (!accepts(e)) return; e.preventDefault(); setOver(false); pinModule(e.dataTransfer.getData('text/brm-module')) }}>
-      <button type="button" className={`top-pill ${view === 'mismatch' && !compareKey ? 'active' : ''}`} onClick={() => setView('mismatch')}>
-        <Icon name="layers" size={16} /> Mismatched
-      </button>
+      <FlipPill active={view === 'mismatch' && !compareKey} onOpen={() => setView('mismatch')} />
       {pinned.map(key => {
         const item = NAV.find(n => n.key === key)
         if (!item) return null
@@ -175,6 +178,8 @@ function Notifications({ uploadedCount, effectiveEdits, message, error, setView 
 }
 
 function Shell() {
+  const { mode: matchMode } = useMatch()
+  const matchFace = matchMode === 'matched' ? 'Matched' : 'Mismatched'
   const { user, logout, can } = useAuth()
   const [compareSwapped, setCompareSwapped] = useState(false)
   const [draggingPanel, setDraggingPanel] = useState('')
@@ -301,7 +306,7 @@ function Shell() {
       <main className="page">
         <header className="header simple-header">
           <div className="header-copy">
-            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ Mismatched` : NAV.find(n => n.key === view)?.label}</h1>
+            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : NAV.find(n => n.key === view)?.label}</h1>
           </div>
           {!adminView && (
             <div className="header-right">
@@ -327,7 +332,7 @@ function Shell() {
         {error && <div className="notice error">{error}</div>}
 
         {compareKey ? (
-          <div className="compare-grid">
+          compareKey === 'bank' ? <MatchDesk /> : <div className="compare-grid">
             {compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}
           </div>
         ) : view === 'mismatch' ? <MismatchPage /> : (

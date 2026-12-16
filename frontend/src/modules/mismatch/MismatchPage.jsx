@@ -8,9 +8,8 @@ import { useBankEntries } from '../bankAccounts/useBankEntries'
 import { formatAmount } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import EntryList from './EntryList'
-import {
-  SOURCES, collectionItem, openCollection, openRegister, receiptItems, soaItem, tallyItem, useSourceTotals, useTallyRows,
-} from './entries'
+import { SOURCES, splitBooks, useSourceTotals, useTallyRows } from './entries'
+import { useMatch } from '../matching/MatchContext'
 
 // Home page: a small dashboard of the uploaded documents (open / total per file) and every entry of
 // the books for the selected date (or range) that did not match the bank statement.
@@ -43,6 +42,7 @@ function useMismatches(dateOverride = null) {
     ? new Map(selectedRows.map(row => [row.id, row]))
     : rowById, [dateOverride, selectedRows, rowById])
   const tally = useTallyRows()
+  const { mode, byBook } = useMatch()
   const tmb = useBankEntries('tmb', 'receipt', Array.isArray(dateOverride) || rangeActive || Boolean(uploadedFiles.tmb_receipt?.upload_id), dateOverride)
   const hdfc = useBankEntries('hdfc', 'receipt', Array.isArray(dateOverride) || rangeActive || Boolean(uploadedFiles.hdfc_receipt?.upload_id), dateOverride)
 
@@ -50,13 +50,12 @@ function useMismatches(dateOverride = null) {
     const inDays = row => !row.voucher_date || !days.length || days.includes(row.voucher_date)
     const tallyRows = tally.rows.filter(inDays)
     const soaRows = data => (data?.rows || []).filter(row => row.match && row.match.status !== 'Out of scope')
-    const items = [
-      ...openCollection(selectedRows).map(collectionItem),
-      ...receiptItems(openRegister(selectedCigEntries), selectedRowById),
-      ...soaRows(tmb.data).filter(r => r.match.status !== 'Matched').map(r => soaItem('tmb', r)),
-      ...soaRows(hdfc.data).filter(r => r.match.status !== 'Matched').map(r => soaItem('hdfc', r)),
-      ...tallyRows.filter(r => r.match?.status !== 'Matched').map(tallyItem),
-    ]
+    // Open entries on the Mismatched face; matched ones (by the rules or by hand) on the Matched face.
+    const split = splitBooks({
+      rows: selectedRows, cigEntries: selectedCigEntries, rowById: selectedRowById,
+      tmbRows: soaRows(tmb.data), hdfcRows: soaRows(hdfc.data), tallyRows, manualByBook: byBook,
+    })
+    const items = mode === 'matched' ? split.matched.map(withPartner) : split.open
     const totals = {
       collection: selectedRows.length || null,
       receipt: selectedCigEntries.filter(e => !e.pending).length || null,
@@ -68,30 +67,42 @@ function useMismatches(dateOverride = null) {
       items, totals, waiting: selectedCigEntries.filter(e => e.pending).length,
       loading: localLoading || tmb.loading || hdfc.loading || tally.loading, tallyError: tally.error,
     }
-  }, [selectedRows, selectedCigEntries, selectedRowById, tmb.data, hdfc.data, tmb.loading, hdfc.loading, tally, days, localLoading])
+  }, [selectedRows, selectedCigEntries, selectedRowById, tmb.data, hdfc.data, tmb.loading, hdfc.loading, tally, days, localLoading, mode, byBook])
+}
+
+// A matched entry shows the bank line it settled (in the reference cell and the hover tip).
+function withPartner(item) {
+  const l = item.link || {}
+  const where = l.source === 'challan' ? 'Challan' : l.source === 'bank_statement' ? 'Bank' : String(l.source || '').toUpperCase()
+  return {
+    ...item,
+    reason: [l.how, [where, l.date, l.chq && `Chq ${l.chq}`, l.remarks].filter(Boolean).join(' · '), l.uid && `Match id ${l.uid}`, l.note].filter(Boolean).join('\n'),
+  }
 }
 
 // Dashboard: one card per uploaded document — open entries, out of how many, and a matched bar.
 // The cards are also the filter of the list below (click again to show every file).
 export function SourceCards({ totals, value, onChange, kind = 'mismatch' }) {
+  const { mode } = useMatch()
   const allOpen = SOURCES.reduce((n, s) => n + (totals[s.key]?.open || 0), 0)
   const allAmount = SOURCES.reduce((n, s) => n + (totals[s.key]?.amount || 0), 0)
   const shown = SOURCES.filter(s => totals[s.key]?.total || totals[s.key]?.open)
   return (
     <div className="source-cards" role="group" aria-label="Files">
       <button type="button" className={`source-card all ${value === 'all' ? 'active' : ''}`} aria-pressed={value === 'all'} onClick={() => onChange('all')}>
-        <span className="sc-label">{kind === 'carry' ? 'All carried forward' : 'All mismatched'}</span>
+        <span className="sc-label">{kind === 'carry' ? 'All carried forward' : mode === 'matched' ? 'All matched' : 'All mismatched'}</span>
         <strong>{allOpen.toLocaleString('en-IN')}</strong>
         <span className="sc-sub">{formatAmount(allAmount)}</span>
       </button>
       {shown.map(s => {
         const t = totals[s.key]
-        const matchedPct = t.total ? Math.max(0, Math.min(100, ((t.total - t.open) / t.total) * 100)) : 0
+        const shownPart = kind !== 'carry' && mode === 'matched' ? t.open : t.total - t.open // t.open = entries listed on this face
+        const matchedPct = t.total ? Math.max(0, Math.min(100, (shownPart / t.total) * 100)) : 0
         return (
           <button key={s.key} type="button" className={`source-card src-${s.key} ${value === s.key ? 'active' : ''} ${t.open ? '' : 'clear'}`}
             aria-pressed={value === s.key} onClick={() => onChange(value === s.key ? 'all' : s.key)}
             {...tipProps(s.label, t.total
-              ? [`${t.open.toLocaleString('en-IN')} open of ${t.total.toLocaleString('en-IN')} entries`, `${matchedPct.toFixed(0)}% matched`, `Open amount ${formatAmount(t.amount)}`]
+              ? [`${t.open.toLocaleString('en-IN')} ${kind !== 'carry' && mode === 'matched' ? 'matched' : 'open'} of ${t.total.toLocaleString('en-IN')} entries`, `${matchedPct.toFixed(0)}% matched`, `Amount ${formatAmount(t.amount)}`]
               : [`${t.open.toLocaleString('en-IN')} open entries`, `Open amount ${formatAmount(t.amount)}`])}>
             <span className="sc-label"><i className={`src-dot src-${s.key}`} />{s.short}</span>
             <strong>{t.open.toLocaleString('en-IN')}{t.total ? <small> / {t.total.toLocaleString('en-IN')}</small> : null}</strong>
@@ -108,6 +119,7 @@ export default function MismatchPage({ compact = false }) {
   const { result, restoring, uploadedCount, uploading, busy, reconciling, processFiles, runReconcile, rangeActive, rangeDates, reportDate } = useReport()
   const [tableDates, setTableDates] = useState(() => [reportDate])
   const { items, totals, waiting, loading, tallyError } = useMismatches(compact ? tableDates : null)
+  const { mode: face } = useMatch()
   const perSource = useSourceTotals(items, totals)
   const [source, setSource] = useState('all')
   const fileRef = useRef(null)
@@ -158,7 +170,7 @@ export default function MismatchPage({ compact = false }) {
       {tallyError && <div className="notice warn slim">Tally: {tallyError}</div>}
 
       <EntryList items={shownItems} compact={compact} showDateRange={compact} dateValues={tableDates} onDateValuesChange={setTableDates} dateLoading={loading} loading={loading && !items.length}
-        emptyTitle={result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'} />
+        emptyTitle={face === 'matched' ? 'No matched entries for these dates yet' : result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'} />
     </section>
   )
 }

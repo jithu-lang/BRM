@@ -3,6 +3,7 @@ import { useReport } from '../../app/ReportProvider'
 import ModuleHeader from '../../components/ModuleHeader'
 import RerunButtons from '../../components/RerunButtons'
 import EntryList from '../mismatch/EntryList'
+import { useMatch } from '../matching/MatchContext'
 import { SourceCards } from '../mismatch/MismatchPage'
 import {
   collectionItem, openRegister, receiptItems, soaItem, tallyItem, useSoaCarry, useSourceTotals, useTallyRows,
@@ -17,6 +18,7 @@ export default function CarryPage({ compact = false }) {
   const hdfc = useSoaCarry('hdfc')
   const tally = useTallyRows()
   const [source, setSource] = useState('all')
+  const { byBook } = useMatch() // entries matched by hand in the review are no longer carried forward
 
   const items = useMemo(() => {
     const linked = new Map((allCarry?.linked_rows || []).map(row => [row.id, row]))
@@ -26,8 +28,8 @@ export default function CarryPage({ compact = false }) {
       ...(tmb.data?.rows || []).map(row => soaItem('tmb', row)),
       ...(hdfc.data?.rows || []).map(row => soaItem('hdfc', row)),
       ...tally.rows.filter(row => row.match?.status !== 'Matched').map(tallyItem),
-    ]
-  }, [allCarry, tmb.data, hdfc.data, tally.rows])
+    ].filter(item => !byBook.has(item.bookKey))
+  }, [allCarry, tmb.data, hdfc.data, tally.rows, byBook])
   const perSource = useSourceTotals(items, null)
   const shownItems = useMemo(() => (source === 'all' ? items : items.filter(item => item.source === source)), [items, source])
   const loading = allCarryLoading || tmb.loading || hdfc.loading || tally.loading

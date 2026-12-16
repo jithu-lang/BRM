@@ -10,6 +10,7 @@ from app.modules.sources.bank_account_models import (  # noqa: F401
 from app.modules.uploads.models import SheetColumn, UploadDate, UploadedFile, UploadedSheet
 from app.modules.tally.models import TallyUpload  # noqa: F401
 from app.modules.same_remarks.models import BankRemarkReview  # noqa: F401
+from app.modules.manual_matches.models import ManualMatch  # noqa: F401
 
 __all__ = [
     "AuditLog", "User", "UserSession", "CarryForwardMatch", "ReconciliationReport", "ReportUpload",

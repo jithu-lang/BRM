@@ -1,4 +1,3 @@
-
 """Tally Cheque in Hand workbooks: upload, list, match, download, edit and delete."""
 
 import copy
@@ -142,7 +141,7 @@ def tally_matches(
 
     return cached_json(
         request,
-        f"tally-matches:v1:{upload_id}:{chosen.get('sheet_name')}",
+        f"tally-matches:v2:{upload_id}:{chosen.get('sheet_name')}",
         lambda: {
             "sheet_name": chosen.get("sheet_name"),
             **match_transactions(

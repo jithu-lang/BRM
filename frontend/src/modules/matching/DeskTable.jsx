@@ -1,0 +1,134 @@
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { tipProps } from '../../components/HoverTip'
+
+// One table of the review desk. Same on both sides: equal spacing, solid sticky header, click a
+// header to sort, drag a header edge to resize (double-click resets), click a row to select it.
+// marks: { [rowKey]: { selected?, score?, best?, pair? } } — painted on the rows; dim: fade the rest.
+// paired: fixed row height so row n on the left lines up with row n on the right (matched view).
+// column: { key, label, pct, min, num, sort(row), text(row), render(row) }
+const MIN_WIDTH = 60
+const loadWidths = id => { try { return JSON.parse(window.localStorage.getItem(`brm-desk-cols-${id}`) || '{}') || {} } catch { return {} } }
+const saveWidths = (id, w) => { try { window.localStorage.setItem(`brm-desk-cols-${id}`, JSON.stringify(w)) } catch { /* private mode */ } }
+
+export function sortRows(rows, columns, sort) {
+  if (!sort.key) return rows
+  const col = columns.find(c => c.key === sort.key)
+  if (!col) return rows
+  const value = col.sort || col.text
+  return [...rows].sort((a, b) => {
+    const x = value(a)
+    const y = value(b)
+    const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true })
+    return sort.dir === 'asc' ? cmp : -cmp
+  })
+}
+
+export function exportCsv(columns, rows, fileName) {
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const cols = columns.filter(c => c.text && c.label)
+  const lines = [cols.map(c => esc(c.label)).join(','), ...rows.map(r => cols.map(c => esc(c.text(r))).join(','))]
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }))
+  a.download = fileName
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+export function printTable(title, columns, rows) {
+  const cols = columns.filter(c => c.text && c.label)
+  const esc = v => String(v ?? '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+    body{font:12px system-ui,sans-serif;margin:24px;color:#111} h1{font-size:16px;margin:0 0 12px}
+    table{border-collapse:collapse;width:100%} th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}
+    th{background:#f3f5f1} .num{text-align:right}</style></head><body><h1>${esc(title)}</h1><table><thead><tr>
+    ${cols.map(c => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr>${cols.map(c => `<td class="${c.num ? 'num' : ''}">${esc(c.text(r))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></body></html>`
+  const frame = document.createElement('iframe')
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  document.body.appendChild(frame)
+  frame.contentDocument.open(); frame.contentDocument.write(html); frame.contentDocument.close()
+  frame.contentWindow.focus(); frame.contentWindow.print()
+  window.setTimeout(() => frame.remove(), 1500)
+}
+
+const DeskTable = forwardRef(function DeskTable({
+  id, columns, rows, sort, onSort, rowKey, rowTip, rowTone, marks = {}, dim = false, paired = false,
+  onRowClick, focusKey, onScroll, emptyText, loading,
+}, ref) {
+  const [widths, setWidths] = useState(() => loadWidths(id))
+  const wrap = useRef(null)
+  useImperativeHandle(ref, () => wrap.current)
+
+  // Bring the suggested / selected row into view.
+  useEffect(() => {
+    if (!focusKey || !wrap.current) return
+    const el = wrap.current.querySelector(`[data-row="${window.CSS.escape(focusKey)}"]`)
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focusKey])
+
+  const colStyle = c => (widths[c.key] ? { width: widths[c.key] } : c.pct ? { width: `${c.pct}%` } : undefined)
+  const minTotal = columns.reduce((t, c) => t + (widths[c.key] || c.min || MIN_WIDTH), 0)
+
+  function startResize(e, col) {
+    e.preventDefault(); e.stopPropagation()
+    const startX = e.clientX
+    const startW = e.currentTarget.parentElement.getBoundingClientRect().width
+    const move = ev => setWidths(prev => ({ ...prev, [col.key]: Math.max(col.min || MIN_WIDTH, Math.round(startW + ev.clientX - startX)) }))
+    const up = () => {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up)
+      document.body.classList.remove('col-resizing')
+      setWidths(prev => { saveWidths(id, prev); return prev })
+    }
+    document.body.classList.add('col-resizing')
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up)
+  }
+  const resetWidth = col => setWidths(prev => { const next = { ...prev }; delete next[col.key]; saveWidths(id, next); return next })
+
+  return (
+    <div className={`desk-table-wrap ${dim ? 'has-focus' : ''}`} ref={wrap} onScroll={onScroll}>
+      <table className={`desk-table ${paired ? 'paired' : ''}`} style={{ minWidth: minTotal }}>
+        <colgroup>{columns.map(c => <col key={c.key} style={colStyle(c)} />)}</colgroup>
+        <thead>
+          <tr>
+            {columns.map(c => (
+              <th key={c.key} className={c.num ? 'num' : undefined}>
+                {c.label ? (
+                  <button type="button" className={`th-sort ${sort.key === c.key ? 'active' : ''}`} onClick={() => onSort(c.key)}>
+                    {c.label}<i aria-hidden="true">{sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</i>
+                  </button>
+                ) : <span className="sr-only">{c.srLabel || 'Actions'}</span>}
+                {c.label && <span className="col-grip" role="separator" aria-label={`Resize ${c.label}`} title="Drag to resize · double-click to reset"
+                  onPointerDown={e => startResize(e, c)} onDoubleClick={() => resetWidth(c)} />}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => {
+            const k = rowKey(r)
+            const m = marks[k] || {}
+            const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score && 'is-candidate', dim && !m.selected && !m.score && 'is-dim'].filter(Boolean).join(' ')
+            return (
+              <tr key={k} data-row={k} className={cls} tabIndex={0} aria-selected={Boolean(m.selected)}
+                onClick={() => onRowClick?.(r)} onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); onRowClick?.(r) } }}
+                {...(rowTip ? tipProps(...rowTip(r)) : {})}>
+                {columns.map((c, i) => (
+                  <td key={c.key} className={c.num ? 'num' : undefined}>
+                    {i === 0 && m.score ? <span className={`score-chip ${m.best ? 'best' : ''}`}>{m.best ? 'Best match · ' : ''}{m.score}%</span> : null}
+                    {i === 0 && m.pair ? (
+                      <span className="row-mark"><span className="pair-no">{m.pair}</span><span>{c.render ? c.render(r) : c.text(r)}</span></span>
+                    ) : (c.render ? c.render(r) : c.text(r))}
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
+          {!rows.length && <tr className="desk-empty"><td colSpan={columns.length}>{loading ? 'Loading…' : emptyText}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  )
+})
+
+export default DeskTable
