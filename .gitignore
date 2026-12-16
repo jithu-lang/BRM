@@ -26,6 +26,8 @@ ENV/
 **/venv/
 **/.venv/
 
+.env
+**/.env
 # Python testing and coverage
 .pytest_cache/
 .coverage
