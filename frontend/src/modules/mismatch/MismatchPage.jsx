@@ -172,7 +172,7 @@ export default function MismatchPage({ compact = false }) {
       {waiting > 0 && <div className="notice slim muted-notice">{waiting} register {waiting === 1 ? 'entry waits' : 'entries wait'} for a file that is not uploaded yet.</div>}
       {tallyError && <div className="notice warn slim">Tally: {tallyError}</div>}
 
-      <EntryList items={shownItems} compact={compact} showDateRange={compact} dateValues={tableDates} onDateValuesChange={setTableDates} dateLoading={loading} loading={loading && !items.length}
+      <EntryList items={shownItems} compact={compact} registerLayout showDateRange={compact} dateValues={tableDates} onDateValuesChange={setTableDates} dateLoading={loading} loading={loading && !items.length}
         emptyTitle={face === 'matched' ? 'No matched entries for these dates yet' : result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'} />
     </section>
   )

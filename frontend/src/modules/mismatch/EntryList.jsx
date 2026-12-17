@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
-import { editTargetOf } from '../../components/EditEntryDialog'
+import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
 import Icon from '../../components/Icons'
 import { tipProps } from '../../components/HoverTip'
 import { PendingLine } from '../../components/PendingLine'
@@ -25,20 +25,35 @@ const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long l
 // The open entries as clean rows: a coloured edge (red unmatched, amber amount only), date, party,
 // the reference pill and the amount. Hovering a row shows where it comes from and why it is open.
 // showReportDate: Carry Forward lists every date, so each row also names its report date.
-export default function EntryList({ items, compact = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
+const RECORD_COLUMNS = [
+  { key: 'date', label: 'Date', text: item => niceDate(item.date) },
+  { key: 'party', label: 'Party', text: item => [item.party, item.code, item.document, sourceOf(item.source).label].filter(has).join(' ') },
+  { key: 'reference', label: 'Reference', text: item => item.reference },
+  { key: 'amount', label: 'Amount', className: 'num', text: item => `${item.amount} ${formatAmount(item.amount)}` },
+]
+const COMPARE_COLUMNS = [...RECORD_COLUMNS, { key: 'status', label: 'Status', text: item => item.status }]
+
+export default function EntryList({ items, compact = false, registerLayout = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
   const { can } = useAuth()
   const { setEditing, decorateRow, setView } = useReport()
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
-  useEffect(() => { setLimit(PAGE) }, [items, query])
+  const [filters, setFilters] = useState({})
+  const columns = showDateRange ? COMPARE_COLUMNS : RECORD_COLUMNS
+  const showColumnFilters = registerLayout
+  useEffect(() => { setLimit(PAGE) }, [items, query, filters])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const activeFilters = showColumnFilters
+      ? columns.filter(column => filters[column.key]?.trim()).map(column => [column, filters[column.key].trim().toLowerCase()])
+      : []
     return items
       .filter(item => !q || [item.party, item.code, item.document, item.reference, item.reason, sourceOf(item.source).label, item.reportDate, String(item.amount)]
         .join(' ').toLowerCase().includes(q))
+      .filter(item => activeFilters.every(([column, value]) => String(column.text(item) ?? '').toLowerCase().includes(value)))
       .map(item => ({ ...item, row: decorateRow && !item.tally ? decorateRow(item.row) : item.row }))
-  }, [items, query, decorateRow])
+  }, [items, query, filters, columns, showColumnFilters, decorateRow])
   const total = shown.reduce((sum, item) => sum + item.amount, 0)
 
   function exportCsv() {
@@ -61,35 +76,46 @@ export default function EntryList({ items, compact = false, showReportDate = fal
     <div className={`entry-list-wrap ${compact ? 'compact' : ''}`}>
       {search && (
         <div className="entry-toolbar">
-          {showDateRange && <DateRangeButton singlePill datesValue={dateValues} onDatesChange={onDateValuesChange} loading={dateLoading} />}
+          {showDateRange && <DateRangeButton singlePill calendarStrip datesValue={dateValues} onDatesChange={onDateValuesChange} loading={dateLoading} />}
           <label className="mismatch-search">
             <Icon name="search" size={17} />
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search party, reference, amount…" aria-label="Search entries" />
           </label>
           {shown.length > 0 && <span className="entry-total"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'entry' : 'entries'} · <b>{formatAmount(total)}</b></span>}
-          {showDateRange && <>
-            <button type="button" className="outline" onClick={() => window.print()}>Print</button>
-            <button type="button" className="outline blue" onClick={exportCsv}>Export</button>
-          </>}
+          {showDateRange && (
+            <div className="entry-toolbar-actions" role="group" aria-label="Print and export">
+              <button type="button" className="outline" onClick={() => window.print()}>Print</button>
+              <button type="button" className="outline blue" aria-label="Export CSV" onClick={exportCsv}>Export</button>
+            </div>
+          )}
         </div>
       )}
 
-      {!shown.length ? (
+      {!shown.length && (!showColumnFilters || !items.length) ? (
         <div className="mismatch-clear">
           <span className="clear-icon">{loading ? '…' : '✓'}</span>
           <strong>{loading ? 'Checking…' : items.length ? 'Nothing matches the search' : emptyTitle || 'All clear'}</strong>
           {!loading && !items.length && emptyText && <span className="helper">{emptyText}</span>}
         </div>
       ) : (
-        <div className={`entry-list ${showDateRange ? 'compare-entry-list' : ''}`} role="table" aria-label="Open entries">
+        <div className={`entry-list ${showDateRange ? 'compare-entry-list' : ''} ${registerLayout ? 'register-entries' : ''}`} role="table" aria-label="Open entries">
           <div className="entry-row entry-head" role="row">
-            <span role="columnheader">Date</span>
-            <span role="columnheader">Party</span>
-            <span role="columnheader">Reference</span>
-            <span role="columnheader" className="num">Amount</span>
-            {showDateRange && <span role="columnheader">Status</span>}
+            {columns.map(({ key, label, className }) => (
+              <div key={key} role="columnheader" className={className}>
+                <div>{label}</div>
+                {showColumnFilters && (
+                  <input value={filters[key] || ''} aria-label={`Filter by ${label.toLowerCase()}`} placeholder="Filter…"
+                    onChange={event => setFilters(current => ({ ...current, [key]: event.target.value }))} />
+                )}
+              </div>
+            ))}
             <span role="columnheader" aria-label="Actions" />
           </div>
+          {!shown.length && (
+            <div className="mismatch-clear" role="row">
+              <strong role="cell" aria-colspan={columns.length + 1}>No entries match the current filters.</strong>
+            </div>
+          )}
           {shown.slice(0, limit).map(item => {
             const src = sourceOf(item.source)
             const canEdit = !item.tally && can.edit && editTargetOf(item.row)
@@ -103,10 +129,10 @@ export default function EntryList({ items, compact = false, showReportDate = fal
                 </span>
                 <span role="cell" className="e-party">
                   <b>{item.party || '—'}</b>
-                  <small><span className={`src-tag src-${item.source}`}>{src.short}</span>{[item.code, item.document].filter(has).join(' · ')}</small>
+                  <small><span className={`src-tag src-${item.source}`}>{src.short}</span><span className="e-party-details">{[item.code, item.document].filter(has).join(' · ')}</span></small>
                 </span>
                 <span role="cell" className="e-ref">
-                  <span className={`ref-pill ${item.tone}`}><i />{item.reference || 'no reference'}</span>
+                  <span className={`ref-pill ${item.tone}`}><i /><span className="ref-value">{item.reference || 'no reference'}</span></span>
                   {!showDateRange && <small className={`e-status ${item.tone}`}>{item.status}</small>}
                   <PendingLine change={item.row?._pendingEdit} />
                 </span>
@@ -114,7 +140,9 @@ export default function EntryList({ items, compact = false, showReportDate = fal
                 {showDateRange && <span role="cell" className={`e-status-col ${item.tone}`}>{item.status}</span>}
                 <span role="cell" className="e-actions">
                   {item.tally && <button type="button" className="icon-btn" aria-label={`Open ${item.party || 'voucher'} in Tally`} onClick={() => setView('tally')}>↗</button>}
-                  {canEdit && <button type="button" className="icon-btn" aria-label={`Correct ${item.party || 'entry'}`} onClick={() => setEditing(item.row)}>✎</button>}
+                  {canEdit && (
+                    <EntryEditButton label={`Correct ${item.party || 'entry'}`} onClick={() => setEditing(item.row)} />
+                  )}
                 </span>
               </div>
             )

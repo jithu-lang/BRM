@@ -3,7 +3,7 @@ import { useReport } from '../../app/ReportProvider'
 import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
 import { DateRangeButton } from '../../components/GlobalBar'
-import { editTargetOf } from '../../components/EditEntryDialog'
+import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
 import Icon from '../../components/Icons'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
@@ -261,7 +261,7 @@ export default function MatchDesk() {
   const actions = r => (r.tally
     ? <button type="button" className="icon-btn" aria-label="Open in Tally" onClick={e => { e.stopPropagation(); setView('tally') }}>↗</button>
     : can.edit && editTargetOf(r.row)
-      ? <button type="button" className="icon-btn" aria-label={`Correct ${r.party || 'entry'}`} onClick={e => { e.stopPropagation(); setEditing(decorateRow ? decorateRow(r.row) : r.row) }}>✎</button>
+      ? <EntryEditButton label={`Correct ${r.party || 'entry'}`} onClick={e => { e.stopPropagation(); setEditing(decorateRow ? decorateRow(r.row) : r.row) }} />
       : null)
   const bCols = useMemo(() => bankColumns(matchedMode), [matchedMode])
   const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, decorateRow])
@@ -439,7 +439,7 @@ export default function MatchDesk() {
     const title = isBank ? `${face} bank lines` : `${face} book entries`
     return (
       <div className="desk-tools">
-        <DateRangeButton singlePill datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
+        <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
         <label className="register-search-combo desk-search">
           <Icon name="search" size={16} />
           <input value={isBank ? bankQuery : bookQuery} onChange={e => (isBank ? setBankQuery : setBookQuery)(e.target.value)} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} aria-label={`Search ${title}`} />

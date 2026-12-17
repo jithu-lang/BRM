@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
+import { EntryEditButton } from '../../components/EditEntryDialog'
 import { useSessionState } from '../../lib/useSessionState'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
@@ -355,7 +356,7 @@ export default function TallyPage() {
         {
           key: 'edit', label: 'Edit', ariaLabel: 'Edit', text: () => '', noFilter: true, hideHeader: true, center: true,
           render: row => (
-            <button type="button" className="icon-btn" aria-label="Correct the cheque number" title="Correct the cheque number" onClick={() => handleEdit(row)}>✎</button>
+            <EntryEditButton label="Correct the cheque number" title="Correct the cheque number" onClick={() => handleEdit(row)} />
           ),
         },
         {

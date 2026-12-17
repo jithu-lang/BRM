@@ -1,3 +1,4 @@
+import avensonsLogo from '../assets/avensons_logo.png'
 import React, { useEffect, useRef, useState } from 'react'
 import BankPage from '../modules/bank/BankPage'
 import BooksPage from '../modules/books/BooksPage'
@@ -269,8 +270,11 @@ function Shell() {
     <div className="ui app-frame">
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('mismatch')} aria-label="Avensons Bank Reconciliation — mismatched entries">
-          <span className="brand-logo" aria-hidden="true"><i /><i /></span>
-          <span className="brand-text"><strong>AVENSONS</strong><span>Bank Reconciliation</span></span>
+          <img className="brand-logo" src={avensonsLogo} alt="" />
+          <span className="brand-text">
+            <strong>Avensons</strong>
+            <span>Bank Reconciliation</span>
+          </span>
         </button>
         <CompareTray />
         <div className="top-actions">
@@ -307,7 +311,7 @@ function Shell() {
           </div>
           {!adminView && (
             <div className="header-right">
-              <DateRangeButton singlePill />
+              {compareKey ? <DateRangeButton singlePill calendarStrip /> : <DateRangeButton singlePill />}
               {locations.length > 0 && (
                 <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
                   <Icon name="pin" size={17} />

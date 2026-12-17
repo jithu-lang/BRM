@@ -158,7 +158,7 @@ footer { text-align: center; color: #8b97a7; font-size: 12px; padding: 24px 0; }
 .bill-table thead input:focus { outline: none; border-color: #438a79; box-shadow: 0 0 0 3px rgba(67, 138, 121, .11); }
 .bill-table td { padding: 11px 12px; border-bottom: 1px solid #edf1f4; border-right: 1px solid #f3f6f8; vertical-align: top; color: #223247; overflow-wrap: anywhere; }
 .bill-table td:last-child { border-right: 0; }
-.bill-table tbody tr { transition: background .12s ease; }
+
 .bill-table tbody tr:nth-child(even) { background: #fcfdfd; }
 .bill-table tbody tr:hover { background: #f1f8f6; }
 .bill-table .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

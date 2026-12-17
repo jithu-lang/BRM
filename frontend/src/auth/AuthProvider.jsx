@@ -14,6 +14,8 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [status, setStatus] = useState('loading')
   const [notice, setNotice] = useState('')
+  const [showLoginSplash, setShowLoginSplash] = useState(false)
+  const dismissLoginSplash = useCallback(() => setShowLoginSplash(false), [])
 
   useEffect(() => {
     let alive = true
@@ -33,7 +35,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => onSessionEnded(reason => {
-    setAccessToken(null); setUser(null); setStatus('signedOut')
+    setAccessToken(null); setUser(null); setStatus('signedOut'); setShowLoginSplash(false)
     setNotice(reason === 'elsewhere' ? 'You signed out in another tab.' : 'Your session has ended. Please sign in again.')
   }), [])
 
@@ -54,23 +56,23 @@ export function AuthProvider({ children }) {
     if (!response.ok) throw new Error(describeError(data, rawText, response.status))
     setAccessToken(data.access_token, data.expires_in)
     announceToken(data)
-    setUser(data.user); setStatus('signedIn'); setNotice('')
+    setUser(data.user); setStatus('signedIn'); setNotice(''); setShowLoginSplash(true)
   }, [])
 
   const logout = useCallback(async () => {
     try { await apiFetch(`${API_BASE}/api/auth/logout`, { method: 'POST' }) } catch { /* signed out locally anyway */ }
     announceSignedOut()
-    setAccessToken(null); setUser(null); setStatus('signedOut'); setNotice('You have signed out.')
+    setAccessToken(null); setUser(null); setStatus('signedOut'); setNotice('You have signed out.'); setShowLoginSplash(false)
   }, [])
 
   const value = useMemo(() => ({
-    user, status, notice, login, logout, setUser,
+    user, status, notice, login, logout, setUser, showLoginSplash, dismissLoginSplash,
     can: {
       admin: user?.role === 'admin',
       edit: user?.role === 'manager' || user?.role === 'admin', // upload, rerun and collection/receipt corrections
       reconcile: user?.role === 'admin',
     },
-  }), [user, status, notice, login, logout])
+  }), [user, status, notice, login, logout, showLoginSplash, dismissLoginSplash])
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>
 }

@@ -3,13 +3,20 @@ import { createRoot } from 'react-dom/client'
 import App from './app/App'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import LoginPage from './auth/LoginPage'
+import LoginSplash from './auth/LoginSplash'
 import './styles/style.css'
 import './styles/theme.css'
 
 function Root() {
-  const { status, notice } = useAuth()
+  const { status, notice, user, showLoginSplash, dismissLoginSplash } = useAuth()
   if (status === 'loading') return <div className="login-shell"><p className="helper">{notice || 'Loading…'}</p></div>
-  return status === 'signedIn' ? <App /> : <LoginPage />
+  if (status !== 'signedIn') return <LoginPage />
+  return (
+    <>
+      <div inert={showLoginSplash ? '' : undefined}><App /></div>
+      {showLoginSplash && <LoginSplash name={user?.full_name || user?.username} onDone={dismissLoginSplash} />}
+    </>
+  )
 }
 
 createRoot(document.getElementById('root')).render(
