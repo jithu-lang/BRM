@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import DataTable from '../../components/DataTable'
 import { ACCOUNT_FILE_ROLES } from '../../app/constants'
-import { formatPlain, has } from '../../lib/format'
+import { display, formatAmount, formatPlain, has } from '../../lib/format'
 import { AMOUNT_HEADER, RECEIPT_TABLE_COLUMNS, STATEMENT_TABLE_COLUMNS } from './columns'
 import { useBankEntries } from './useBankEntries'
 import { buildBankStatementColumns } from '../bank/bankStatementColumns'
@@ -53,9 +53,11 @@ export default function AccountEntriesTable({ bank, kind }) {
       return { columns: built, csvColumns: built.map(column => [column.label, column.text]) }
     }
     const picked = layout || keys.map(header => ({ header, label: header, amount: AMOUNT_HEADER.test(String(header).trim()) }))
-    const built = picked.map((col, index) => buildColumn(col, index, keys))
+    const sheetColumns = picked.map((col, index) => buildColumn(col, index, keys))
+    // Statement of Account: the same table layout as Food Collection (the sheet columns feed the CSV).
+    const built = kind === 'receipt' ? soaColumns(keys, bank) : sheetColumns
     // CSV: one column per sheet field (not the stacked cells), so it opens cleanly in Excel.
-    const csv = built.flatMap(col => [
+    const csv = sheetColumns.flatMap(col => [
       ...col.lines.map(line => [line.header, r => text(line.get(r))]),
       ...(col.creditKey ? [[col.creditKey, r => text(r.values?.[col.creditKey])]] : []),
     ])
@@ -65,7 +67,7 @@ export default function AccountEntriesTable({ bank, kind }) {
         ['Bank remarks', r => r.match?.bank?.remarks || ''], ['Match note', r => r.match?.reason || ''])
     }
     return { columns: built, csvColumns: csv }
-  }, [layout, data, kind])
+  }, [layout, data, kind, bank])
 
   // Status column beside edit / delete: the SOA rule result, or the bank line's reconciliation status.
   const statusOf = useMemo(() => (kind === 'receipt'
@@ -82,12 +84,12 @@ export default function AccountEntriesTable({ bank, kind }) {
       {error && <div className="notice error">{error}</div>}
       <DataTable
         key={`${role}-${columns.length}`}
-        columns={[...columns, statusOf, ...(canEditHere ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
+        columns={[...columns, ...(kind === 'receipt' ? [] : [statusOf]), ...(canEditHere ? [editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : [])]}
         actions={canEditHere && <SaveChangesButton />}
         rows={rows} csvName={`${role}.csv`} csvColumns={csvColumns}
         placeholder={`Search ${label} entries…`}
         emptyText={loading ? 'Loading…' : fileName ? `No ${label} entries for this date.` : `No ${label} uploaded for this date. Upload it on the Upload Files page.`}
-        minWidth={layout ? 1180 : Math.max(1100, columns.length * 130)}
+        minWidth={kind === 'receipt' ? 1100 : layout ? 1180 : Math.max(1100, columns.length * 130)}
       />
     </>
   )
@@ -170,4 +172,69 @@ function buildColumn(col, index, keys) {
       return <div className="stacked-cell">{sheetLines}{col.label === 'Instrument / cheque' && <PendingLine change={r._pendingEdit} />}</div>
     },
   }
+}
+
+// Statement of Account rows in the Food Collection layout:
+// Party | Voucher (date, type, number) | Amount | Received (the bank line it matched) | Instrument/cheque (status pill)
+function soaColumns(keys, bank) {
+  const byNorm = new Map(keys.map(k => [norm(k), k]))
+  const field = (...names) => r => {
+    for (const name of names) {
+      const key = byNorm.get(norm(name))
+      if (key && has(r.values?.[key])) return r.values[key]
+    }
+    return null
+  }
+  const party = field('Particulars', 'Party', 'Ledger')
+  const remarks = field('Remarks', 'Narration')
+  const vDate = field('Voucher Date', 'Date')
+  const vType = field('Type', 'Voucher Type')
+  const vNo = field('Voucher Number', 'Voucher No')
+  const debit = field('Debit')
+  const credit = field('Credit')
+  const instrument = field('InstrumentNumber', 'Instrument Number', 'Instrument No')
+  const instrumentDate = field('InstrumentDate', 'Instrument Date')
+  const label = bank.toUpperCase()
+  const bankAmount = r => {
+    const b = r.match?.bank
+    return b ? Number(r.match.compared_with === 'bank debit' ? b.debit : b.credit) || Number(b.credit) || Number(b.debit) || 0 : 0
+  }
+  return [
+    {
+      key: 'party', label: 'Party', text: r => [party(r), remarks(r)].filter(has).join(' '),
+      render: r => <div className="cell"><b>{display(party(r))}</b>{has(remarks(r)) && <span className="sub">{String(remarks(r))}</span>}</div>,
+    },
+    {
+      key: 'voucher', label: 'Voucher', value: r => dateKey(vDate(r)) ?? 0, text: r => [vDate(r), vType(r), vNo(r)].filter(has).join(' '),
+      render: r => <div className="cell"><span className="sub">{display(vDate(r))}</span><span className="sub">{display(vType(r))}</span><b>{display(vNo(r))}</b></div>,
+    },
+    {
+      key: 'amount', label: 'Amount', numeric: true, value: r => Number(debit(r)) || Number(credit(r)) || 0, text: r => [debit(r), credit(r)].filter(has).join(' '),
+      render: r => (Number(debit(r)) ? <span className="amt">{formatAmount(debit(r))}</span>
+        : Number(credit(r)) ? <span className="amt">Cr {formatAmount(credit(r))}</span> : <span className="none">—</span>),
+    },
+    {
+      key: 'received', label: 'Received', numeric: true, value: bankAmount,
+      text: r => [r.match?.bank?.date, bankAmount(r) || ''].filter(has).join(' '),
+      render: r => {
+        const b = r.match?.bank
+        if (!b) return <span className="none">—</span>
+        return <div className="cell"><span className="sub">{r.match.deposit ? `${label} reject row` : `${label} bank`}</span><span className="sub">{display(b.date)}</span><span className="money">{formatPlain(bankAmount(r))}</span></div>
+      },
+    },
+    {
+      key: 'instrument', label: 'Instrument/cheque',
+      text: r => [instrument(r), instrumentDate(r), r.match?.status, ...matchDetails(r.match)].filter(has).join(' '),
+      render: r => {
+        const m = r.match
+        const lines = <>{has(instrument(r)) ? <b>{String(instrument(r))}</b> : <span className="none">No instrument</span>}{has(instrumentDate(r)) && <span className="sub">{String(instrumentDate(r))}</span>}</>
+        if (!m) return <div className="cell">{lines}<PendingLine change={r._pendingEdit} /></div>
+        const status = m.status === 'Not matched' ? 'Mismatch' : m.status
+        return <div className="cell">
+          <RefGlow tone={matchTone(m.status)} label={[status, m.rule && `${m.rule} rule`].filter(Boolean).join(' · ')} reason={matchDetails(m).join('\n')} className="stacked">{lines}</RefGlow>
+          <PendingLine change={r._pendingEdit} />
+        </div>
+      },
+    },
+  ]
 }

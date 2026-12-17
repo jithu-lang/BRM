@@ -122,7 +122,8 @@ function autoLink(item) {
 
 const manualLink = mm => ({
   source: mm.bank.source, id: mm.bank.id, date: mm.bank.date, remarks: mm.bank.remarks, chq: mm.bank.chq_no,
-  amount: safeNumber(mm.bank.amount), how: `Matched by hand${mm.matched_by ? ` · ${mm.matched_by}` : ''}`, manual: true, uid: mm.match_uid, note: mm.note,
+  amount: safeNumber(mm.bank.amount), manual: true, uid: mm.match_uid, note: mm.note, journal: mm.kind === 'journal',
+  how: `${mm.kind === 'journal' ? 'New entry (journal) matched by hand' : 'Matched by hand'}${mm.matched_by ? ` · ${mm.matched_by}` : ''}`,
 })
 
 // Every book entry of the given data, split into open (still mismatched) and matched.
@@ -137,13 +138,45 @@ export function splitBooks({ rows = [], cigEntries = [], rowById, tmbRows = [], 
   ]
   const open = []
   const matched = []
+  const reversed = []
   for (const item of all) {
     const manual = manualByBook.get(item.bookKey)
+    if (manual?.kind === 'journal' && manual.journal) {
+      // Reversed like a journal: the original stays (marked, with the note); the corrected entry is
+      // the one matched to the bank line.
+      reversed.push(reversedItem(item, manual))
+      matched.push(asMatched(journalItem(item, manual), manualLink(manual)))
+      continue
+    }
     const link = manual ? manualLink(manual) : autoLink(item)
     if (link) matched.push(asMatched(item, link))
     else open.push(item)
   }
-  return { open, matched }
+  return { open, matched, reversed }
+}
+
+const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+// The original entry of a journal: still listed, greyed, with why and by whom it was reversed.
+function reversedItem(item, manual) {
+  const j = manual.journal
+  return {
+    ...item, key: `rev-${item.key}`, status: 'Reversed', tone: 'muted', reversed: true, journalUid: manual.match_uid,
+    reason: [`Reversed by journal ${manual.match_uid}${manual.matched_by ? ` · ${manual.matched_by}` : ''}${manual.matched_at ? ` · ${formatDay(manual.matched_at.slice(0, 10), false)}` : ''}`,
+      manual.note && `Note: ${manual.note}`,
+      `New entry: ${[j.party || item.party, j.ref && `Ref ${j.ref}`, money(j.amount)].filter(Boolean).join(' · ')}`].filter(Boolean).join('\n'),
+  }
+}
+
+// The corrected (new) entry of a journal, matched to the bank line.
+function journalItem(item, manual) {
+  const j = manual.journal
+  return {
+    ...item, key: `journal-${manual.match_uid}`, journal: true, journalUid: manual.match_uid, original: item,
+    date: j.date ? formatDay(j.date, false) : item.date, reportDate: j.date || item.reportDate,
+    party: j.party || item.party, reference: j.ref ?? item.reference, amount: safeNumber(j.amount),
+    document: [`New entry ${manual.match_uid}`, item.document].filter(has).join(' · '),
+  }
 }
 
 // Collection rows / register entries split into open and matched.
@@ -210,6 +243,7 @@ export function useSourceTotals(items, totals) {
     const out = {}
     SOURCES.forEach(s => { out[s.key] = { open: 0, amount: 0, total: totals?.[s.key] ?? null } })
     items.forEach(item => {
+      if (item.reversed) return // reversed by a journal: shown, not counted
       const t = out[item.source] || (out[item.source] = { open: 0, amount: 0, total: null })
       t.open += 1
       t.amount += item.amount

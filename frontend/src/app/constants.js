@@ -32,9 +32,12 @@ export const NAV = [
   { key: 'mismatch', label: 'Mismatched Entries', icon: '!', home: true },
   { key: 'upload', label: 'Upload Files', icon: '↑' },
   { key: 'carry', label: 'Carry Forward', icon: '↷' },
-  { key: 'collection', label: 'Food Collection Details', icon: '▤' },
-  { key: 'receipt', label: 'Receipt Details', icon: '▧' },
-  { key: 'tally', label: 'Tally', icon: '▤' },
+  // Books: every book file in one module (tabs: All, Food, Receipt, TMB / HDFC SOA, Tally). The file
+  // views stay addressable (links, compare) and open Books on their tab.
+  { key: 'books', label: 'Books', icon: '▤' },
+  { key: 'collection', label: 'Food Collection Details', icon: '▤', hidden: true },
+  { key: 'receipt', label: 'Receipt Details', icon: '▧', hidden: true },
+  { key: 'tally', label: 'Tally', icon: '▤', hidden: true },
   { key: 'bank', label: 'Bank Statement', icon: '▦' },
   { key: 'remarks', label: 'Same Remarks', icon: '≋' },
   { key: 'partial', label: 'Partially Paid', icon: '◑' },
@@ -45,4 +48,4 @@ export const NAV = [
 ]
 
 // Pages that do not show the saved report of the selected date (no report notices on them).
-export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account', 'tally'])
+export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account'])

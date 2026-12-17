@@ -26,8 +26,9 @@ export default function ReceiptPage() {
   return <RegisterReceipts source={source} onSource={setSource} />
 }
 
-// The receipt register (reconciled with the bank statement).
-function RegisterReceipts({ source, onSource }) {
+// The receipt register (reconciled with the bank statement). In Books (no onSource) the TMB / HDFC
+// Statement of Account have their own tabs, so the switch is not shown.
+export function RegisterReceipts({ source = 'register', onSource }) {
   const { can } = useAuth()
   const { cigEntries = [], rowById, deletingEntry, deleteEntry, setEditing, result, restoring, goUpload } = useReport()
   const tableRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
@@ -37,7 +38,7 @@ function RegisterReceipts({ source, onSource }) {
   return <section className="panel register-panel">
     <ModuleHeader title="Receipt register" subtitle="Receipt register entries linked to their food collection and bank records. Hover a reference for how it matched."
       chip={result ? `${tableRows.length.toLocaleString('en-IN')} rows · ${unmatched.toLocaleString('en-IN')} mismatches` : ''} />
-    <AccountSwitch label="Receipt entries to show" options={SOURCES} value={source} onChange={onSource} />
+    {onSource && <AccountSwitch label="Receipt entries to show" options={SOURCES} value={source} onChange={onSource} />}
     {!result && (
       <div className="empty-state inline-empty">
         <p className="helper">{restoring ? 'Loading…' : 'No receipt register for this date yet.'}</p>

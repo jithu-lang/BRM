@@ -95,7 +95,7 @@ export default function EntryList({ items, compact = false, showReportDate = fal
             const canEdit = !item.tally && can.edit && editTargetOf(item.row)
             return (
               <div key={item.key} role="row" tabIndex={0}
-                className={`entry-row ${item.tone} ${item.row?._pendingEdit ? 'pending' : ''}`}
+                className={`entry-row ${item.tone} ${item.reversed ? 'reversed' : ''} ${item.row?._pendingEdit ? 'pending' : ''}`}
                 {...tipProps(`${src.label} · ${item.status}`, item.reason, item.tone)}>
                 <span role="cell" className="e-date">
                   {has(item.date) ? niceDate(item.date) : '—'}

@@ -40,6 +40,6 @@ export default function Icon({ name, size = 20, className = '', title }) {
 
 // Icon of each module (left rail, top navigation).
 export const MODULE_ICONS = {
-  mismatch: 'alert', carry: 'carry', upload: 'upload', collection: 'collection', receipt: 'receipt', tally: 'tally', bank: 'bank',
+  mismatch: 'alert', carry: 'carry', books: 'collection', upload: 'upload', collection: 'collection', receipt: 'receipt', tally: 'tally', bank: 'bank',
   remarks: 'layers', partial: 'clock', excess: 'plus', audit: 'clipboard', users: 'users', account: 'settings',
 }

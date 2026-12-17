@@ -8,6 +8,7 @@ import MergeDialog from '../components/MergeDialog'
 import { formatDay, todayIso, validIso } from '../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 import { buildBankStatementColumns } from '../modules/bank/bankStatementColumns'
+import { readReports } from '../lib/reportCache'
 
 // The report of the selected date: state, actions (upload, reconcile, rerun, corrections) and
 // derived table data. Pages read it with useReport().
@@ -283,10 +284,7 @@ export function ReportProvider({ children }) {
     if (rangeDates.length < 2) { setRangeResult(null); setRangeLoading(false); return undefined }
     let active = true
     setRangeLoading(true)
-    Promise.all(rangeDates.map(day => apiFetch(`${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : null))
-      .then(data => ({ day, report: data?.report || null }))
-      .catch(() => ({ day, report: null }))))
+    readReports(rangeDates, dataVersion)
       .then(states => { if (active) setRangeResult(mergeReports(states)) })
       .finally(() => { if (active) setRangeLoading(false) })
     return () => { active = false }

@@ -9,7 +9,7 @@ const ACTION_LABELS = {
   'auth.refresh_reuse_detected': 'Copied session token detected', 'upload.create': 'Uploaded a file',
   'upload.delete': 'Deleted a file', 'report.reconcile': 'Reconciled a date', 'report.rerun': 'Reran a date',
   'carry.edit': 'Corrected an entry', 'carry.delete': 'Deleted an entry', 'carry.undo': 'Undid a correction', 'carry.redo': 'Redid a correction',
-  'carry.rerun_all': 'Rerun all', 'carry.auto_match': 'Matched across dates after an upload', 'user.create': 'Created a user', 'user.update': 'Changed a user',
+  'carry.rerun_all': 'Rerun all', 'carry.auto_match': 'Matched across dates after an upload', 'manual_match.create': 'Matched by hand', 'manual_match.journal': 'Reversed and entered again (journal)', 'manual_match.delete': 'Unmatched', 'user.create': 'Created a user', 'user.update': 'Changed a user',
   'user.password_change': 'Changed own password', 'session.revoke': 'Signed out a session', 'http.request': 'Request',
 }
 
@@ -115,4 +115,4 @@ export default function AuditPage() {
       </div>
     </section>
   )
-}
+}   

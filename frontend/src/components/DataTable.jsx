@@ -1,8 +1,9 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { DateCtx } from '../app/DateContext'
 import { useOptionalReport } from '../app/ReportProvider'
 import { formatDay } from '../lib/dates'
 import Icon from './Icons'
+import { useProgressive } from '../lib/progressive'
 
 // Shown first when several report dates are viewed together.
 const REPORT_DATE_COLUMN = {
@@ -45,12 +46,19 @@ export default function DataTable({
   const [filters, setFilters] = useState({})
   const [sort, setSort] = useState({ key: null, dir: 'asc' })
 
+  // Typing stays instant: the filtering follows a moment later (deferred), and each row's
+  // searchable text is built once per data change instead of on every keystroke.
+  const query = useDeferredValue(search)
+  const columnFilters = useDeferredValue(filters)
+  const searching = Boolean(query.trim()) || Object.values(columnFilters).some(Boolean)
+  const texts = useMemo(() => (searching ? rows.map(row => columns.map(c => String(c.text(row) ?? '').toLowerCase())) : null), [rows, columns, searching])
   const visibleRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const active = columns.filter(c => filters[c.key]).map(c => [c, filters[c.key].toLowerCase()])
-    let out = rows.filter(row => {
-      if (q && !columns.some(c => c.text(row).toLowerCase().includes(q))) return false
-      return active.every(([c, f]) => c.text(row).toLowerCase().includes(f))
+    const q = query.trim().toLowerCase()
+    const active = columns.map((c, i) => [i, (columnFilters[c.key] || '').toLowerCase()]).filter(([, f]) => f)
+    let out = !texts ? rows : rows.filter((row, r) => {
+      const cells = texts[r]
+      if (q && !cells.some(t => t.includes(q))) return false
+      return active.every(([i, f]) => cells[i].includes(f))
     })
     if (sort.key) {
       const col = columns.find(c => c.key === sort.key)
@@ -62,7 +70,8 @@ export default function DataTable({
       }
     }
     return out
-  }, [rows, columns, search, filters, sort])
+  }, [rows, columns, query, columnFilters, texts, sort])
+  const page = useProgressive(visibleRows)
 
   // Tell the parent which rows are currently shown (after search / column filters).
   useEffect(() => { reportVisible.current?.(visibleRows) }, [visibleRows])
@@ -121,9 +130,15 @@ export default function DataTable({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row, idx) => (
+            {page.shown.map((row, idx) => (
               <tr key={idx} className={[row?._pendingEdit && 'row-pending', rowTone(row) && `row-${rowTone(row)}`].filter(Boolean).join(' ') || undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
             ))}
+            {page.hidden > 0 && (
+              <tr className="more-row" ref={page.sentinel}><td colSpan={columns.length}>
+                Showing {(visibleRows.length - page.hidden).toLocaleString('en-IN')} of {visibleRows.length.toLocaleString('en-IN')} rows · scroll for more
+                <button type="button" className="link-btn" onClick={page.showAll}>Show all</button>
+              </td></tr>
+            )}
             {!visibleRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
           </tbody>
         </table>
@@ -137,6 +152,7 @@ export default function DataTable({
 const MISMATCH = new Set(['Not matched', 'Amount matched', 'Unmatched', 'Mismatch'])
 export function rowTone(row) {
   if (!row || typeof row !== 'object') return ''
+  if (row.bookKey && row.tone) return row.tone === 'ok' ? 'ok' : row.tone === 'bad' || row.tone === 'warn' ? 'bad' : '' // Books › All
   if (row._cig) return row._cig.pending ? '' : row._cig.bank_matched ? 'ok' : 'bad' // receipt register entry
   const bp = row.bank_particulars
   if (bp && typeof bp === 'object') return bp.matched === true ? 'ok' : bp.matched === false ? 'bad' : ''

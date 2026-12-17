@@ -1,3 +1,4 @@
+import { useSessionState, useTableDays } from '../../lib/useSessionState'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { mergeReports, useReport } from '../../app/ReportProvider'
 import { API_BASE, apiFetch } from '../../api/client'
@@ -55,7 +56,8 @@ function useMismatches(dateOverride = null) {
       rows: selectedRows, cigEntries: selectedCigEntries, rowById: selectedRowById,
       tmbRows: soaRows(tmb.data), hdfcRows: soaRows(hdfc.data), tallyRows, manualByBook: byBook,
     })
-    const items = mode === 'matched' ? split.matched.map(withPartner) : split.open
+    // Reversed originals (journal entries) stay listed, greyed with their note, after the open ones.
+    const items = mode === 'matched' ? split.matched.map(withPartner) : [...split.open, ...split.reversed]
     const totals = {
       collection: selectedRows.length || null,
       receipt: selectedCigEntries.filter(e => !e.pending).length || null,
@@ -117,11 +119,12 @@ export function SourceCards({ totals, value, onChange, kind = 'mismatch' }) {
 export default function MismatchPage({ compact = false }) {
   const { can } = useAuth()
   const { result, restoring, uploadedCount, uploading, busy, reconciling, processFiles, runReconcile, rangeActive, rangeDates, reportDate } = useReport()
-  const [tableDates, setTableDates] = useState(() => [reportDate])
+  const pageDays = useMemo(() => (rangeActive ? rangeDates : [reportDate]).filter(Boolean), [rangeActive, rangeDates, reportDate])
+  const [tableDates, setTableDates] = useTableDays(`brm-mismatch-days-${compact ? 'compare' : 'page'}`, pageDays)
   const { items, totals, waiting, loading, tallyError } = useMismatches(compact ? tableDates : null)
   const { mode: face } = useMatch()
   const perSource = useSourceTotals(items, totals)
-  const [source, setSource] = useState('all')
+  const [source, setSource] = useSessionState(`brm-mismatch-source-${compact ? 'compare' : 'page'}`, 'all')
   const fileRef = useRef(null)
   const shownItems = useMemo(() => (source === 'all' ? items : items.filter(item => item.source === source)), [items, source])
   const dayLabel = rangeActive ? `${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}` : formatDay(reportDate, false)
