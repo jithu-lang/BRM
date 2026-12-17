@@ -1,3 +1,5 @@
+import { useRecordNavigation } from '../matching/RecordNavigation'
+import { EntryEditButton } from '../../components/EditEntryDialog'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
@@ -56,6 +58,7 @@ const CSV = [
 export default function TallyPage() {
   const { dataVersion } = useReport()
   const { can } = useAuth()
+  const comparisonTarget = useRecordNavigation()?.target
 
   const [uploads, setUploads] = useState([])
   const [selectedUploadId, setSelectedUploadId] = useState('')
@@ -122,6 +125,16 @@ export default function TallyPage() {
 
   const activeSheetIndex = activeSheet ? sheets.indexOf(activeSheet) : -1
 
+  useEffect(() => {
+    const key = comparisonTarget?.key.split(':')
+    if (key?.[0] !== 'tally') return
+    const upload = uploads.find(item => String(item.id) === key[1])
+    const sheet = upload?.sheets?.[Number(key[2])]
+    if (!sheet) return
+    setSelectedUploadId(String(upload.id))
+    setSelectedSheet(sheet.sheet_name)
+  }, [comparisonTarget, uploads])
+
   // Fetch the latest matching results for the selected workbook sheet.
   useEffect(() => {
     if (!selectedUpload || !activeSheet) {
@@ -160,6 +173,7 @@ export default function TallyPage() {
         if (alive) {
           setMatches({
             rows: data.rows || [],
+            recordPrefix: `tally:${selectedUpload.id}:${activeSheetIndex}`,
             summary: data.summary || null,
             loading: false,
             error: '',
@@ -180,7 +194,7 @@ export default function TallyPage() {
     return () => {
       alive = false
     }
-  }, [selectedUpload, activeSheet, dataVersion, matchesVersion])
+  }, [selectedUpload, activeSheet, activeSheetIndex, dataVersion, matchesVersion])
 
   function handleEdit(row) {
     setError('')
@@ -348,7 +362,7 @@ export default function TallyPage() {
         {
           key: 'edit', label: 'Edit', ariaLabel: 'Edit', text: () => '', noFilter: true, hideHeader: true, center: true,
           render: row => (
-            <button type="button" className="icon-btn" aria-label="Correct the cheque number" title="Correct the cheque number" onClick={() => handleEdit(row)}>✎</button>
+            <EntryEditButton label="Correct the cheque number" title="Correct the cheque number" onClick={() => handleEdit(row)} />
           ),
         },
         {
@@ -442,6 +456,7 @@ export default function TallyPage() {
             key={`${selectedUploadId}-${activeSheet?.sheet_name}`}
             columns={columns}
             rows={matches.rows}
+            comparisonKey={row => matches.recordPrefix && row.index != null ? `${matches.recordPrefix}:${row.index}` : null}
             csvName="Tally_Cheque_in_Hand.csv"
             csvColumns={CSV}
             csvDate={String(selectedUpload?.uploaded_at || '').slice(0, 10) || undefined}

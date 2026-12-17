@@ -120,7 +120,8 @@ async def preview_upload(file: UploadFile = File(...), report_date: str = Form(.
     return await run_in_threadpool(service.upload_preview, db, documents, day)
 
 
-def _tally_summary(content: bytes, name: str) -> dict | None:
+def _tally_summary(content: bytes, name: str) -> Optional[dict]:
+
     if not name.lower().endswith((".xlsx", ".xls")):
         return None
     from app.modules.tally.parser import parse_workbook

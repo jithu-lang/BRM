@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useMatch } from './MatchContext'
 
 // UNO "reverse" style mark: two arrows chasing each other on a tilted card.
@@ -14,22 +14,26 @@ export function ReverseIcon({ size = 18 }) {
   )
 }
 
-// The first pill of the top bar is a card with two faces: Mismatched (front) and Matched (back).
-// The round reverse button flips the card (3D turn) and switches the whole app between the
-// entries that did not match the bank statement and the pairs that did. Clicking the face opens
-// that home page.
+// The round button tosses the current status onto its other face.
 export default function FlipPill({ active, onOpen }) {
   const { mode, flip } = useMatch()
-  const [spinning, setSpinning] = useState(false)
+  const [tossing, setTossing] = useState(false)
   const matched = mode === 'matched'
+
+  useEffect(() => {
+    if (!tossing) return undefined
+    const timeout = window.setTimeout(() => setTossing(false), 600)
+    return () => window.clearTimeout(timeout)
+  }, [tossing])
+
   const turn = () => {
-    setSpinning(true)
+    if (tossing) return
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTossing(true)
     flip()
-    window.setTimeout(() => setSpinning(false), 650)
   }
   return (
-    <div className={`flip-pill ${matched ? 'is-matched' : ''} ${active ? 'active' : ''}`}>
-      <div className="flip-card" aria-live="polite">
+    <div className={`flip-pill ${matched ? 'is-matched' : ''} ${active ? 'active' : ''} ${tossing ? 'is-tossing' : ''}`}>
+      <div className="flip-card" aria-live="polite" onAnimationEnd={() => setTossing(false)}>
         <button type="button" className="flip-face front" onClick={onOpen} tabIndex={matched ? -1 : 0} aria-hidden={matched}>
           <i className="flip-dot" /> Mismatched
         </button>
@@ -37,7 +41,7 @@ export default function FlipPill({ active, onOpen }) {
           <i className="flip-dot" /> Matched
         </button>
       </div>
-      <button type="button" className={`flip-btn ${spinning ? 'spin' : ''}`} onClick={turn}
+      <button type="button" className="flip-btn" onClick={turn} aria-disabled={tossing || undefined}
         aria-label={matched ? 'Flip to the mismatched entries' : 'Flip to the matched entries'}
         title={matched ? 'Flip to Mismatched' : 'Flip to Matched'}>
         <ReverseIcon />

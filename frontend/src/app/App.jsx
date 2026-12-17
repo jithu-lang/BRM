@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import avensonsLogo from '../assets/avensons_logo.png'
 import BankPage from '../modules/bank/BankPage'
 import CollectionPage from '../modules/collection/CollectionPage'
 import ReceiptPage from '../modules/receipt/ReceiptPage'
@@ -8,12 +9,13 @@ import MismatchPage from '../modules/mismatch/MismatchPage'
 import { MatchProvider, useMatch } from '../modules/matching/MatchContext'
 import FlipPill from '../modules/matching/FlipPill'
 import MatchDesk from '../modules/matching/MatchDesk'
+import { RecordNavigation, RecordPane } from '../modules/matching/RecordNavigation'
 import CarryPage from '../modules/carry/CarryPage'
 import HoverTip from '../components/HoverTip'
 import UploadTray from '../components/UploadTray'
 import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
-import GlobalBar, { openFind } from '../components/GlobalBar'
+import GlobalBar, { DateRangeButton, openFind } from '../components/GlobalBar'
 import Icon, { MODULE_ICONS } from '../components/Icons'
 import PendingChangesPopup from '../components/PendingChanges'
 import ExcessPage from '../modules/excess/ExcessPage'
@@ -236,8 +238,10 @@ function Shell() {
     if (source !== target) setCompareSwapped(value => !value)
     setDraggingPanel('')
   }
+  const comparisonFace = matchMode === 'matched' ? 'matched' : 'mismatched'
+  const comparisonLabel = comparisonFace === 'matched' ? 'Matched' : 'Mismatched'
   const modulePanel = (
-    <section key="module" className={`compare-box ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
+    <section key="module" className={`compare-box face-${comparisonFace} ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
       onDragOver={acceptPanelDrop} onDrop={event => dropPanel('module', event)}>
       <div className="compare-box-head">
         <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
@@ -247,18 +251,18 @@ function Shell() {
             title="Drag this table left or right" aria-label="Drag module table">⠿</span>
         </div>
       </div>
-      <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
+      <div className="compare-scroll"><RecordPane side="module"><ModuleView moduleKey={compareKey} compare /></RecordPane></div>
     </section>
   )
   const mismatchPanel = (
-    <section key="mismatch" className={`compare-box questions face-${matchMode === 'matched' ? 'matched' : 'mismatched'} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
+    <section key="mismatch" className={`compare-box questions face-${comparisonFace} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label={`${comparisonLabel} entries`}
       onDragOver={acceptPanelDrop} onDrop={event => dropPanel('mismatch', event)}>
       <div className="compare-box-head">
-        <span><Icon name="layers" size={18} /> Mismatched</span>
+        <span><Icon name="layers" size={18} /> {comparisonLabel}</span>
         <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('mismatch', event)} onDragEnd={() => setDraggingPanel('')}
-          title="Drag this table left or right" aria-label="Drag mismatched table">⠿</span>
+          title="Drag this table left or right" aria-label={`Drag ${comparisonFace} table`}>⠿</span>
       </div>
-      <div className="compare-scroll"><MismatchPage compact /></div>
+      <div className="compare-scroll"><RecordPane side="entries"><MismatchPage compact /></RecordPane></div>
     </section>
   )
   // Admin / account pages are not about one report date: no date filter or report notices there.
@@ -272,8 +276,11 @@ function Shell() {
     <div className="ui app-frame">
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('mismatch')} aria-label="Avensons Bank Reconciliation — mismatched entries">
-          <span className="brand-logo" aria-hidden="true"><i /><i /></span>
-          <span className="brand-text"><strong>AVENSONS</strong><span>Bank Reconciliation</span></span>
+          <img className="brand-logo" src={avensonsLogo} alt="" />
+          <span className="brand-text">
+            <strong>Avensons</strong>
+            <span>Bank Reconciliation</span>
+          </span>
         </button>
         <CompareTray />
         <div className="top-actions">
@@ -310,7 +317,9 @@ function Shell() {
           </div>
           {!adminView && (
             <div className="header-right">
-              <DateFilter date={reportDate} onChange={changeDate} dates={dates} compact />
+              {compareKey
+                ? <DateRangeButton singlePill calendarStrip />
+                : <DateFilter date={reportDate} onChange={changeDate} dates={dates} compact />}
               {locations.length > 0 && (
                 <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
                   <Icon name="pin" size={17} />
@@ -332,9 +341,11 @@ function Shell() {
         {error && <div className="notice error">{error}</div>}
 
         {compareKey ? (
-          compareKey === 'bank' ? <MatchDesk /> : <div className="compare-grid">
-            {compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}
-          </div>
+          compareKey === 'bank' ? <MatchDesk /> : (
+            <RecordNavigation key={`${compareKey}:${matchMode}`} moduleKey={compareKey}>
+              <div className="compare-grid">{compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}</div>
+            </RecordNavigation>
+          )
         ) : view === 'mismatch' ? <MismatchPage /> : (
           <>
             {dateScoped && view !== 'carry' && result && !restoring && ownFileMissing && (

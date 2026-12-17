@@ -3,6 +3,7 @@ import { DateCtx } from '../app/DateContext'
 import { useOptionalReport } from '../app/ReportProvider'
 import { formatDay } from '../lib/dates'
 import Icon from './Icons'
+import { comparisonRowProps, moduleRecordKey, useRecordJump, useRecordNavigation } from '../modules/matching/RecordNavigation'
 
 // Shown first when several report dates are viewed together.
 const REPORT_DATE_COLUMN = {
@@ -27,6 +28,7 @@ export default function DataTable({
   onVisibleRows,
   csvDate,
   tableClassName = '',
+  comparisonKey,
 }) {
   const reportDate = useContext(DateCtx)
   const report = useOptionalReport()
@@ -63,6 +65,14 @@ export default function DataTable({
     }
     return out
   }, [rows, columns, search, filters, sort])
+
+  const comparison = useRecordNavigation()
+  const tableWrap = useRef(null)
+  const keyOf = row => comparisonKey ? comparisonKey(row) : moduleRecordKey(comparison?.moduleKey, row)
+  const target = comparison?.target
+  const targetRow = target && rows.find(row => keyOf(row) === target.key)
+  const displayedRows = targetRow && !visibleRows.includes(targetRow) ? [targetRow, ...visibleRows] : visibleRows
+  useRecordJump(tableWrap, target, Boolean(targetRow))
 
   // Tell the parent which rows are currently shown (after search / column filters).
   useEffect(() => { reportVisible.current?.(visibleRows) }, [visibleRows])
@@ -102,7 +112,7 @@ export default function DataTable({
         <button className="outline" onClick={() => window.print()}>Print</button>
         <button className="outline blue" onClick={exportCsv}>{comparisonToolbar ? 'Export' : 'Export (CSV)'}</button>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={tableWrap}>
         <table className={`bill-table ${tableClassName}`.trim()} style={minWidth ? { minWidth } : undefined}>
           <thead>
             <tr>
@@ -121,10 +131,10 @@ export default function DataTable({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((row, idx) => (
-              <tr key={idx} className={[row?._pendingEdit && 'row-pending', rowTone(row) && `row-${rowTone(row)}`].filter(Boolean).join(' ') || undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
+            {displayedRows.map((row, idx) => (
+              <tr key={idx} {...(comparison ? comparisonRowProps(comparison, keyOf(row), row.report_date || reportDate) : {})} className={[row?._pendingEdit && 'row-pending', rowTone(row) && `row-${rowTone(row)}`].filter(Boolean).join(' ') || undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
             ))}
-            {!visibleRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
+            {!displayedRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
           </tbody>
         </table>
       </div>

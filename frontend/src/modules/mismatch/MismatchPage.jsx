@@ -10,6 +10,7 @@ import { formatDay } from '../../lib/dates'
 import EntryList from './EntryList'
 import { SOURCES, splitBooks, useSourceTotals, useTallyRows } from './entries'
 import { useMatch } from '../matching/MatchContext'
+import { useRecordNavigation } from '../matching/RecordNavigation'
 
 // Home page: a small dashboard of the uploaded documents (open / total per file) and every entry of
 // the books for the selected date (or range) that did not match the bank statement.
@@ -117,13 +118,20 @@ export function SourceCards({ totals, value, onChange, kind = 'mismatch' }) {
 export default function MismatchPage({ compact = false }) {
   const { can } = useAuth()
   const { result, restoring, uploadedCount, uploading, busy, reconciling, processFiles, runReconcile, rangeActive, rangeDates, reportDate } = useReport()
-  const [tableDates, setTableDates] = useState(() => [reportDate])
+  const [tableDates, setTableDates] = useState(() => rangeActive ? rangeDates : [reportDate])
+  useEffect(() => {
+    if (compact) setTableDates(rangeActive ? rangeDates : [reportDate])
+  }, [compact, rangeActive, rangeDates, reportDate])
   const { items, totals, waiting, loading, tallyError } = useMismatches(compact ? tableDates : null)
   const { mode: face } = useMatch()
   const perSource = useSourceTotals(items, totals)
   const [source, setSource] = useState('all')
   const fileRef = useRef(null)
-  const shownItems = useMemo(() => (source === 'all' ? items : items.filter(item => item.source === source)), [items, source])
+  const target = useRecordNavigation()?.target
+  useEffect(() => {
+    if (compact && target?.date) setTableDates(days => days.includes(target.date) ? days : [target.date])
+  }, [compact, target])
+  const shownItems = useMemo(() => items.filter(item => source === 'all' || item.source === source || item.bookKey === target?.key), [items, source, target])
   const dayLabel = rangeActive ? `${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}` : formatDay(reportDate, false)
 
   // Nothing uploaded yet for the date: one simple upload card.
@@ -169,7 +177,7 @@ export default function MismatchPage({ compact = false }) {
       {waiting > 0 && <div className="notice slim muted-notice">{waiting} register {waiting === 1 ? 'entry waits' : 'entries wait'} for a file that is not uploaded yet.</div>}
       {tallyError && <div className="notice warn slim">Tally: {tallyError}</div>}
 
-      <EntryList items={shownItems} compact={compact} showDateRange={compact} dateValues={tableDates} onDateValuesChange={setTableDates} dateLoading={loading} loading={loading && !items.length}
+      <EntryList items={shownItems} compact={compact} registerLayout showDateRange={compact} dateValues={tableDates} onDateValuesChange={setTableDates} dateLoading={loading} loading={loading && !items.length}
         emptyTitle={face === 'matched' ? 'No matched entries for these dates yet' : result || rangeActive ? 'Everything matches the bank statement' : 'Nothing to compare yet'} />
     </section>
   )

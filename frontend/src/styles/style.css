@@ -835,10 +835,6 @@ td.center .account-amount { text-align: center; }
   border-bottom: 1px solid #b9d9cd;
 }
 
-.upload-history-table tbody tr.history-date-selected td:first-child {
-  box-shadow: inset 3px 0 0 #2f8f78;
-}
-
 .upload-history-table tbody tr.history-date-selected:hover td {
   background: #d9eee5;
 }

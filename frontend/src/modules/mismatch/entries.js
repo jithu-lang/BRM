@@ -140,7 +140,10 @@ export function splitBooks({ rows = [], cigEntries = [], rowById, tmbRows = [], 
   for (const item of all) {
     const manual = manualByBook.get(item.bookKey)
     const link = manual ? manualLink(manual) : autoLink(item)
-    if (link) matched.push(asMatched(item, link))
+    if (link) {
+      const reviewed = manual ? { ...item, reference: manual.book.ref ?? '', amount: manual.book.amount ?? item.amount } : item
+      matched.push(asMatched(reviewed, link))
+    }
     else open.push(item)
   }
   return { open, matched }

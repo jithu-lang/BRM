@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import DataTable from '../../components/DataTable'
 import ModuleHeader from '../../components/ModuleHeader'
 import { CIG_COLUMNS, CSV_COLUMNS } from '../../components/collectionColumns'
@@ -8,6 +8,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 import { SaveChangesButton } from '../../components/PendingChanges'
 import { BANK_ACCOUNTS } from '../../app/constants'
+import { useRecordNavigation } from '../matching/RecordNavigation'
 import AccountSwitch from '../bankAccounts/AccountSwitch'
 import AccountEntriesTable from '../bankAccounts/AccountEntriesTable'
 
@@ -15,6 +16,12 @@ const SOURCES = [{ key: 'register', label: 'Receipt register' }, ...BANK_ACCOUNT
 
 export default function ReceiptPage() {
   const [source, setSource] = useState('register') // 'register' | 'tmb' | 'hdfc'
+  const requested = useRecordNavigation()?.target
+  useEffect(() => {
+    const targetSource = requested?.key.split(':')[0]
+    if (targetSource === 'receipt') setSource('register')
+    if (targetSource === 'tmb' || targetSource === 'hdfc') setSource(targetSource)
+  }, [requested])
   const bank = BANK_ACCOUNTS.find(b => b.key === source)
   if (bank) {
     return <section className="panel register-panel">

@@ -4,11 +4,12 @@ import { useAuth } from '../../auth/AuthProvider'
 import { API_BASE, apiFetch } from '../../api/client'
 import { FILE_ROLES } from '../../app/constants'
 import { formatDay } from '../../lib/dates'
+import MonthDropdown from '../../components/MonthDropdown'
 
 /* ---------------------------------------------------------------------------
    Upload tracker (Upload Files page): ONE row for the whole month, one ring per day.
    Each ring is split into four 90° segments, one per document (Bank, Collection, Challan, Cigarette).
-   A segment is coloured when that document is uploaded and light grey when it is missing (red when a past working day has no files);
+   A segment uses the document's colour when uploaded and light grey when missing;
    the centre shows how many of the four are in. Sundays are shaded out and not counted.
    Reloads by itself whenever stored data changes (after an upload batch, a delete or a reconcile).
 
@@ -23,6 +24,8 @@ async function apiGet(path, signal) {
   return response.json()
 }
 
+const NO_UPLOAD_COLOR = '#E5E9E7'
+
 const TRACKER_CSS = String.raw`
 /* Upload tracker: one row, one ring per day. Each ring = four segments (one per document). */
 .dash-track { background: #fff; border: 1px solid #e0e8e6; border-top: 3px solid #1f9d6b; border-radius: 14px; padding: 18px 24px 16px; margin: 16px 0; box-shadow: 0 6px 22px rgba(23, 61, 49, .06); }
@@ -30,7 +33,7 @@ const TRACKER_CSS = String.raw`
 /* Header: title + month controls */
 .track-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap; margin-bottom: 6px; }
 .track-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.track-title h2 { margin: 0 12px 0 0; font-size: 17px; color: #12263a; }
+.track-title h2 { margin: 0 12px 0 0; font-size: 17px; color: var(--brand); }
 .track-btn { min-width: 0; padding: 4px 11px; border: 1px solid #d5dbe5; border-radius: 8px; background: #fff; color: #51657b; font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer; }
 .track-btn:hover { background: #f3f6fb; }
 .track-location { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: #e9f7f0; color: #17795a; font-size: 12.5px; font-weight: 700; }
@@ -60,14 +63,13 @@ const TRACKER_CSS = String.raw`
 .ring { display: block; }
 .ring-seg { fill: none; stroke-width: 5.5; stroke-linecap: butt; }
 .ring-num { fill: #1f3147; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.ring-missed-fill { fill: #fde7e7; }
 .bank-bars { display: flex; gap: 3px; width: 28px; margin-top: 5px; }
-.bank-bars i { flex: 1; height: 5px; border-radius: 2px; background: #e3e8ee; }
+.bank-bars i { flex: 1; height: 5px; border-radius: 2px; background: ${NO_UPLOAD_COLOR}; }
 .bank-spacer { display: block; height: 5px; margin-top: 5px; }
 .leg-note { color: #8a95a5; }
 .leg-rect { display: inline-block; width: 14px; height: 7px; border-radius: 2px; }
 .sun-box { display: inline-block; width: 22px; height: 22px; margin: 4px 0; border-radius: 4px; border: 1px solid #d3d8e0; box-sizing: border-box;
-  background: repeating-linear-gradient(45deg, #eef0f3, #eef0f3 3px, #dde1e8 3px, #dde1e8 6px); }
+  background: ${NO_UPLOAD_COLOR}; }
 
 /* Legend */
 .track-legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef1f4; font-size: 12px; color: #667; }
@@ -96,17 +98,13 @@ const TRACKER_CSS = String.raw`
 
 `
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad2 = n => String(n).padStart(2, '0')
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
 const isSunday = iso => new Date(`${iso}T00:00:00`).getDay() === 0
-const SEG_COLORS = { bank_statement: '#2f6fd0', collection_sheet: '#26a08b', challan_statement: '#e0a030', cig_receipt_sheet: '#8b6fc9' }
+const SEG_COLORS = { bank_statement: '#8BAED9', collection_sheet: '#79BFAE', challan_statement: '#E8C77B', cig_receipt_sheet: '#B3A1D6' }
 const RING_KEYS = ['bank_statement', 'collection_sheet', 'challan_statement', 'cig_receipt_sheet']
-const BANKS = [{ key: 'tmb', label: 'TMB', color: '#e0592b' }, { key: 'hdfc', label: 'HDFC', color: '#5f9a1f' }]
-const SOA_COLORS = { tmb: '#8b5cf6', hdfc: '#db2777' }
-const BANK_STMT_FALLBACK = '#2f6fd0' // a Bank Statement that isn't tagged TMB or HDFC
-const FALLBACK_COLORS = ['#2f6fd0', '#26a08b', '#e0a030', '#8b6fc9']
-const segColor = (role, i) => SEG_COLORS[role.key] || FALLBACK_COLORS[i % FALLBACK_COLORS.length]
+const BANKS = [{ key: 'tmb', label: 'TMB', color: '#E8A58D' }, { key: 'hdfc', label: 'HDFC', color: '#A9C58E' }]
+const SOA_COLORS = { tmb: '#9589CC', hdfc: '#D99AB5' }
 const ROLE_NAMES = { bank_statement: 'Bank Statement', collection_sheet: 'Food Collection File', challan_statement: 'Challan File', cig_receipt_sheet: 'Receipt File' }
 const shortName = (label, key) => ROLE_NAMES[key] || label
 
@@ -121,13 +119,12 @@ function arcPath(i, count, cx, cy, r, f0 = 0, f1 = 1) {
 }
 
 // fills[i] = list of colours for segment i (empty = not uploaded). Two colours split the segment in half (Bank Statement from both TMB and HDFC).
-function Ring({ fills, count, missed }) {
+function Ring({ fills, count }) {
   const n = fills.length
   return (
-    <svg className={`ring${missed ? ' missed' : ''}`} width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-      {missed && <circle cx="15" cy="15" r="14" className="ring-missed-fill" />}
+    <svg className="ring" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
       {fills.map((colors, i) => colors.length === 0
-        ? <path key={i} d={arcPath(i, n, 15, 15, 11.5)} className="ring-seg" stroke={missed ? '#f19a9a' : '#e3e8ee'} />
+        ? <path key={i} d={arcPath(i, n, 15, 15, 11.5)} className="ring-seg" stroke={NO_UPLOAD_COLOR} />
         : colors.map((c, k) => <path key={`${i}-${k}`} d={arcPath(i, n, 15, 15, 11.5, k / colors.length, (k + 1) / colors.length)} className="ring-seg" stroke={c} />))}
       {count > 0 && <text className="ring-num" x="15" y="19" textAnchor="middle">{count}</text>}
     </svg>
@@ -213,9 +210,7 @@ export default function UploadTracker({ onDateSelect }) {
         <div className="track-title">
           <h2>Upload tracker</h2>
           <button type="button" className="track-btn" onClick={() => go(year, mon - 1)} aria-label="Previous month">‹</button>
-          <select className="track-select" value={mon} onChange={e => go(year, Number(e.target.value))} aria-label="Month">
-            {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-          </select>
+          <MonthDropdown month={mon} onChange={month => go(year, month)} />
           <select className="track-select" value={year} onChange={e => go(Number(e.target.value), mon)} aria-label="Year">
             {years.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
@@ -244,17 +239,16 @@ export default function UploadTracker({ onDateSelect }) {
           {days.map(day => {
             const sunday = isSunday(day.date)
             const docs = day.documents || {}
-            // Bank Statement segment: red = TMB bank statement, green = HDFC bank statement (both -> half and half).
+            // Split the Bank Statement segment when both TMB and HDFC statements are uploaded.
             const bankFill = BANKS.filter(bk => docs[bk.key]?.statement_uploaded).map(bk => bk.color)
-            if (!bankFill.length && docs.bank_statement?.uploaded) bankFill.push(BANK_STMT_FALLBACK)
-            const fills = roles.map(r => (r.key === 'bank_statement' ? bankFill : (docs[r.key]?.uploaded ? [segColor(r, 0)] : [])))
+            if (!bankFill.length && docs.bank_statement?.uploaded) bankFill.push(SEG_COLORS.bank_statement)
+            const fills = roles.map(r => (r.key === 'bank_statement' ? bankFill : (docs[r.key]?.uploaded ? [SEG_COLORS[r.key]] : [])))
             const n = fills.filter(f => f.length).length
             const soa = BANKS.map(bk => ({ ...bk, done: Boolean(docs[bk.key]?.receipt_uploaded) }))
             const total = n + soa.filter(x => x.done).length
             const state = total === 0 ? 'none' : (roles.length && n === roles.length ? 'full' : 'half')
             const missingNames = roles.filter((r, i) => !fills[i].length).map(r => shortName(r.label, r.key))
             const soaCount = soa.filter(x => x.done).length
-            const missed = !sunday && total === 0 && day.date < nowIso
             const label = sunday
               ? total === 0 ? `${dayLabel(day.date)}: Sunday, no files uploaded`
                 : `${dayLabel(day.date)}: Sunday upload; ${n} of ${roles.length} tracker files and ${soaCount} Statement of Account files uploaded`
@@ -275,7 +269,7 @@ export default function UploadTracker({ onDateSelect }) {
                 {day.date === nowIso && <span className="today-badge">TODAY</span>}
                 <span className="track-num">{Number(day.date.slice(8))}</span>
                 <span className="track-wd">{new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</span>
-                {sunday && total === 0 ? <span className="sun-box" /> : <Ring fills={fills} count={n} missed={missed} />}
+                {sunday && total === 0 ? <span className="sun-box" /> : <Ring fills={fills} count={n} />}
                 {sunday && total === 0 ? <span className="bank-spacer" /> : (
                   <span className="bank-bars" aria-hidden="true">
                     {soa.map(x => <i key={x.key} title={`${x.label} Statement of Account: ${x.done ? 'uploaded' : 'pending'}`} style={x.done ? { background: SOA_COLORS[x.key] } : undefined} />)}
@@ -288,14 +282,14 @@ export default function UploadTracker({ onDateSelect }) {
       </div>
 
       <div className="track-legend">
-        <span><i className="leg-dot" style={{ background: BANK_STMT_FALLBACK }} /> Bank Statement</span>
+        <span><i className="leg-dot" style={{ background: SEG_COLORS.bank_statement }} /> Bank Statement</span>
         <span><i className="leg-dot" style={{ background: BANKS[0].color }} /> TMB Bank Statement</span>
         <span><i className="leg-dot" style={{ background: BANKS[1].color }} /> HDFC Bank Statement</span>
-        {roles.filter(r => r.key !== 'bank_statement').map((role, i) => <span key={role.key}><i className="leg-dot" style={{ background: segColor(role, i) }} /> {shortName(role.label, role.key)}</span>)}
+        {roles.filter(r => r.key !== 'bank_statement').map(role => <span key={role.key}><i className="leg-dot" style={{ background: SEG_COLORS[role.key] }} /> {shortName(role.label, role.key)}</span>)}
         <span><i className="leg-bar" style={{ background: SOA_COLORS.tmb }} /> TMB Statement of Account</span>
         <span><i className="leg-bar" style={{ background: SOA_COLORS.hdfc }} /> HDFC Statement of Account</span>
         <span className="leg-note">Bars mark Statement of Account files</span>
-        <span><i className="sun-box" /> Sunday</span>
+        <span><i className="sun-box" /> Sunday / No upload</span>
       </div>
 
       {/* Per-file upload progress is in the floating upload tray (bottom right). */}

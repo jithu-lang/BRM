@@ -1,4 +1,5 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { CandidateBadge } from './MatchReview'
 import { tipProps } from '../../components/HoverTip'
 
 // One table of the review desk. Same on both sides: equal spacing, solid sticky header, click a
@@ -52,20 +53,29 @@ export function printTable(title, columns, rows) {
   window.setTimeout(() => frame.remove(), 1500)
 }
 
-const DeskTable = forwardRef(function DeskTable({
+export default function DeskTable({
   id, columns, rows, sort, onSort, rowKey, rowTip, rowTone, marks = {}, dim = false, paired = false,
-  onRowClick, focusKey, onScroll, emptyText, loading,
-}, ref) {
+  onRowClick, focusKey, focusRequest, emptyText, loading,
+}) {
   const [widths, setWidths] = useState(() => loadWidths(id))
   const wrap = useRef(null)
-  useImperativeHandle(ref, () => wrap.current)
 
-  // Bring the suggested / selected row into view.
+  // Scroll the comparison pane without shifting the page or the other table.
   useEffect(() => {
-    if (!focusKey || !wrap.current) return
-    const el = wrap.current.querySelector(`[data-row="${window.CSS.escape(focusKey)}"]`)
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [focusKey])
+    const pane = wrap.current
+    if (!focusKey || !pane) return
+    const row = pane.querySelector(`[data-row="${window.CSS.escape(focusKey)}"]`)
+    if (!row) return
+    const header = pane.querySelector('thead')?.getBoundingClientRect().height || 0
+    const rowRect = row.getBoundingClientRect()
+    const paneRect = pane.getBoundingClientRect()
+    if (rowRect.top >= paneRect.top + header && rowRect.bottom <= paneRect.top + pane.clientHeight) return
+    const visibleHeight = Math.max(0, pane.clientHeight - header)
+    const offset = header + Math.max(0, (visibleHeight - rowRect.height) / 2)
+    const top = pane.scrollTop + rowRect.top - paneRect.top - offset
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    pane.scrollTo({ top, behavior: paired || reducedMotion ? 'instant' : 'smooth' })
+  }, [focusKey, focusRequest, paired])
 
   const colStyle = c => (widths[c.key] ? { width: widths[c.key] } : c.pct ? { width: `${c.pct}%` } : undefined)
   const minTotal = columns.reduce((t, c) => t + (widths[c.key] || c.min || MIN_WIDTH), 0)
@@ -86,7 +96,7 @@ const DeskTable = forwardRef(function DeskTable({
   const resetWidth = col => setWidths(prev => { const next = { ...prev }; delete next[col.key]; saveWidths(id, next); return next })
 
   return (
-    <div className={`desk-table-wrap ${dim ? 'has-focus' : ''}`} ref={wrap} onScroll={onScroll}>
+    <div className={`desk-table-wrap ${dim ? 'has-focus' : ''}`} ref={wrap}>
       <table className={`desk-table ${paired ? 'paired' : ''}`} style={{ minWidth: minTotal }}>
         <colgroup>{columns.map(c => <col key={c.key} style={colStyle(c)} />)}</colgroup>
         <thead>
@@ -108,15 +118,19 @@ const DeskTable = forwardRef(function DeskTable({
           {rows.map(r => {
             const k = rowKey(r)
             const m = marks[k] || {}
-            const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score && 'is-candidate', dim && !m.selected && !m.score && 'is-dim'].filter(Boolean).join(' ')
+            const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score != null && 'is-candidate', m.activeCandidate && 'is-active-candidate', dim && !m.selected && m.score == null && 'is-dim'].filter(Boolean).join(' ')
             return (
-              <tr key={k} data-row={k} className={cls} tabIndex={0} aria-selected={Boolean(m.selected)}
-                onClick={() => onRowClick?.(r)} onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); onRowClick?.(r) } }}
+              <tr key={k} data-row={k} className={cls} tabIndex={0} aria-selected={Boolean(m.selected || m.activeCandidate)}
+                onClick={() => onRowClick?.(r)} onKeyDown={e => { if (e.key === ' ' && e.target === e.currentTarget) { e.preventDefault(); onRowClick?.(r) } }}
                 {...(rowTip ? tipProps(...rowTip(r)) : {})}>
                 {columns.map((c, i) => (
                   <td key={c.key} className={c.num ? 'num' : undefined}>
-                    {i === 0 && m.score ? <span className={`score-chip ${m.best ? 'best' : ''}`}>{m.best ? 'Best match · ' : ''}{m.score}%</span> : null}
-                    {i === 0 && m.pair ? (
+                    {i === 0 && m.score != null ? (
+                      <span className="desk-scored-date">
+                        <CandidateBadge score={m.score} best={m.best} amountFallback={m.amountFallback} />
+                        <span>{c.render ? c.render(r) : c.text(r)}</span>
+                      </span>
+                    ) : i === 0 && m.pair ? (
                       <span className="row-mark"><span className="pair-no">{m.pair}</span><span>{c.render ? c.render(r) : c.text(r)}</span></span>
                     ) : (c.render ? c.render(r) : c.text(r))}
                   </td>
@@ -129,6 +143,4 @@ const DeskTable = forwardRef(function DeskTable({
       </table>
     </div>
   )
-})
-
-export default DeskTable
+}

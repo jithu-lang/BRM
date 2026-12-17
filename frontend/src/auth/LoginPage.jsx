@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useAuth } from './AuthProvider'
+import avensonsLogo from '../assets/avensons_logo.png'
 
 export default function LoginPage() {
   const { login, notice } = useAuth()
@@ -22,8 +23,8 @@ export default function LoginPage() {
     <div className="login-shell">
       <form className="login-card" onSubmit={submit}>
         <div className="side-brand login-brand">
-          <div className="brand-mark">A</div>
-          <div><strong>Avensons</strong><span>Bank Reconciliation</span></div>
+          <img className="login-brand-logo" src={avensonsLogo} alt="Avensons Ventures" />
+          <div><strong>Bank Reconciliation</strong></div>
         </div>
         <h1>Sign in</h1>
         {notice && !error && <div className="notice warn">{notice}</div>}

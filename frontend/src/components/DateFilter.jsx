@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { formatDay, shiftDay, todayIso, validIso } from '../lib/dates'
+import MonthDropdown from './MonthDropdown'
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 const monthLabel = date => new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(date)
@@ -74,7 +75,11 @@ export default function DateFilter({ date, onChange, dates = [], compact = false
             wheelTimerRef.current = window.setTimeout(() => moveMonth(direction), 180)
           }}>
           <div className="date-calendar-head">
-            <strong>{monthLabel(shownMonth)}</strong>
+            <div>
+              <MonthDropdown month={shownMonth.getMonth() + 1}
+                onChange={month => setShownMonth(current => new Date(current.getFullYear(), month - 1, 1))} />
+              <strong>{shownMonth.getFullYear()}</strong>
+            </div>
             <div>
               <button type="button" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
               <button type="button" aria-label="Next month" onClick={() => moveMonth(1)}>›</button>

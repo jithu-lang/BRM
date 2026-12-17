@@ -4,6 +4,7 @@ import { NAV } from '../app/constants'
 import { formatDay, shiftDay, todayIso, validIso } from '../lib/dates'
 
 import Icon from './Icons'
+import ReportDateStrip from './ReportDateStrip'
 
 // Opens the page search (the top bar's search button; Ctrl+F does the same).
 export function openFind() { window.dispatchEvent(new window.CustomEvent('brm-open-find')) }
@@ -64,14 +65,14 @@ export default function GlobalBar({ showDates = true, dateControl = null, minima
 }
 
 // ---- Date range -----------------------------------------------------------------------------
-export function DateRangeButton({ singlePill = false, datesValue, onDatesChange, loading: controlLoading }) {
+export function DateRangeButton({ singlePill = false, calendarStrip = false, datesValue, onDatesChange, loading: controlLoading }) {
   const report = useReport()
   const { dates } = report
   const controlled = Array.isArray(datesValue) && typeof onDatesChange === 'function'
   const rangeDates = controlled ? datesValue : report.rangeDates
   const setRangeDates = controlled ? onDatesChange : report.setRangeDates
   const rangeActive = rangeDates.length > 1
-  const reportDate = controlled ? (rangeDates[rangeDates.length - 1] || report.reportDate) : report.reportDate
+  const reportDate = rangeDates[rangeDates.length - 1] || report.reportDate
   const changeDate = controlled ? day => onDatesChange([day]) : report.changeDate
   const rangeLoading = controlled ? Boolean(controlLoading) : report.rangeLoading
   const [open, setOpen] = useState(false)
@@ -89,10 +90,14 @@ export function DateRangeButton({ singlePill = false, datesValue, onDatesChange,
     setFrom(rangeDates.length > 1 ? rangeDates[0] : shiftDay(reportDate, -6))
     setTo(reportDate)
     const onDown = e => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
-    const onKey = e => { if (e.key === 'Escape') setOpen(false) }
+    const onKey = e => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      if (calendarStrip) boxRef.current?.querySelector('.table-date-current')?.focus()
+    }
     window.addEventListener('mousedown', onDown); window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
-  }, [open, rangeDates, reportDate])
+  }, [open, rangeDates, reportDate, calendarStrip])
 
   function apply(list) {
     const days = [...new Set(list)].filter(validIso).sort()
@@ -114,7 +119,7 @@ export function DateRangeButton({ singlePill = false, datesValue, onDatesChange,
     ? `${rangeDates.length} dates · ${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}`
     : 'Date range'
   return (
-    <div className="range-wrap" ref={boxRef}>
+    <div className={`range-wrap${calendarStrip ? ' range-wrap-strip' : ''}`} ref={boxRef}>
       {singlePill ? (
         <div className="table-date-pill" role="group" aria-label="Filter by date">
           <button type="button" className="table-date-step" aria-label="Previous date" onClick={() => changeDate(shiftDay(reportDate, -1))}>‹</button>
@@ -130,7 +135,12 @@ export function DateRangeButton({ singlePill = false, datesValue, onDatesChange,
         </button>
       )}
       {rangeActive && !singlePill && <button type="button" className="range-clear" onClick={() => setRangeDates([])} title="Back to the single report date">✕ Single date</button>}
-      {open && (
+      {open && calendarStrip && (
+        <div className="range-popover report-range-popover" role="dialog" aria-label="Choose report date range">
+          <ReportDateStrip current={reportDate} applied={rangeDates} saved={saved} onApply={apply} />
+        </div>
+      )}
+      {open && !calendarStrip && (
         <div className="range-popover" role="dialog" aria-label="Choose report dates">
           <div className="range-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'range'} className={tab === 'range' ? 'active' : ''} onClick={() => setTab('range')}>From – To</button>

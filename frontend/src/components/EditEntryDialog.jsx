@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import Icon from './Icons'
 import { display, has } from '../lib/format'
 
 // Carry forward: correct a typo in an entry (edit icon -> dialog -> Save), undo once.
@@ -17,10 +18,18 @@ export const editTargetOf = r => (
 // Key of an entry for staged edits: the same source row edited from any module is one entry.
 export const pendingKeyOf = target => (target && target.row_id != null ? `${target.target}|${target.row_id}` : '')
 
+export function EntryEditButton({ label = 'Edit this entry', title, onClick }) {
+  return (
+    <button type="button" className="icon-btn entry-edit-btn" aria-label={label} title={title} onClick={onClick}>
+      <Icon name="pencil" size={16} />
+    </button>
+  )
+}
+
 export const editColumn = onEdit => ({
   key: 'edit', label: '', ariaLabel: 'Edit actions', hideHeader: true, noFilter: true, center: true, text: () => '',
   render: r => (editTargetOf(r)
-    ? <button type="button" className="icon-btn" aria-label="Edit this entry" title="Correct a typo in this entry" onClick={() => onEdit(r)}>✎</button>
+    ? <EntryEditButton title="Correct a typo in this entry" onClick={() => onEdit(r)} />
     : null),
 })
 

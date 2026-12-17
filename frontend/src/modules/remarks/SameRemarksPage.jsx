@@ -96,7 +96,7 @@ export default function SameRemarksPage() {
                   <thead><tr><th>Date</th><th>Bank</th><th>Remarks</th><th>Chq no</th><th className="num">Amount</th><th>Matched to</th><th>Review</th></tr></thead>
                   <tbody>
                     {group.rows.map(row => (
-                      <tr key={row.key} className={row.review ? 'reviewed' : ''}>
+                      <tr key={row.key} className={[row.review && 'reviewed', `row-${TONE[row.match_status] || 'muted'}`].filter(Boolean).join(' ')}>
                         <td><b>{formatDay(row.date, false)}</b>{row.date !== row.report_date && <span className="sub">report {formatDay(row.report_date, false)}</span>}</td>
                         <td>{row.bank}<span className="sub">{row.file_name}</span></td>
                         <td><RefGlow tone={TONE[row.match_status] || 'muted'} label={row.match_status}>{row.remarks}</RefGlow></td>
