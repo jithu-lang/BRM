@@ -8,11 +8,14 @@ import AccountEntriesTable from '../bankAccounts/AccountEntriesTable'
 import { DateRangeButton } from '../../components/GlobalBar'
 import { API_BASE, apiFetch } from '../../api/client'
 import { buildComparisonBankColumns } from './bankStatementColumns'
+import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
+import { useAuth } from '../../auth/AuthProvider'
 
 export default function BankPage({ compact = false }) {
   const [source, setSource] = useState('bank_statement')
   const bank = BANK_ACCOUNTS.find(account => account.key === source) || BANK_ACCOUNTS[0]
-  const { bankDetails, bankColumns, bankRows, restoring, reportDate } = useReport()
+  const { bankDetails, bankColumns, bankRows, restoring, reportDate, setEditing, deleteEntry, deletingEntry } = useReport()
+  const { can } = useAuth()
   const [tableDates, setTableDates] = useState(() => [reportDate])
   const [tableReport, setTableReport] = useState(null)
   const [tableLoading, setTableLoading] = useState(false)
@@ -46,7 +49,10 @@ export default function BankPage({ compact = false }) {
   const rowCount = displayedRows.length
   const linkedCount = displayedRows.filter(row => row.match_status === 'Matched').length
   const showingReconciled = source === 'bank_statement'
-  const visibleBankColumns = displayedColumns
+  // Edit pencil (Chq No) and delete bin on each line, shown when the row is hovered.
+  const visibleBankColumns = useMemo(() => (can.edit
+    ? [...displayedColumns, editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry, can)]
+    : displayedColumns), [displayedColumns, can, setEditing, deleteEntry, deletingEntry])
 
   return (
     <section className="panel register-panel">

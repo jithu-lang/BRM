@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
-import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
+import { EntryDeleteButton, EntryEditButton, canDeleteTarget, deleteTargetOf, editTargetOf } from '../../components/EditEntryDialog'
 import { ToolButton } from '../../components/Icons'
 import SearchToggle from '../../components/SearchToggle'
 import { tipProps } from '../../components/HoverTip'
@@ -36,7 +36,7 @@ const COMPARE_COLUMNS = [...RECORD_COLUMNS, { key: 'status', label: 'Status', te
 
 export default function EntryList({ items, compact = false, registerLayout = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
   const { can } = useAuth()
-  const { setEditing, decorateRow, setView } = useReport()
+  const { setEditing, decorateRow, setView, deleteEntry, deletingEntry } = useReport()
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [filters, setFilters] = useState({})
@@ -137,6 +137,9 @@ export default function EntryList({ items, compact = false, registerLayout = fal
                   {item.tally && <button type="button" className="icon-btn" aria-label={`Open ${item.party || 'voucher'} in Tally`} onClick={() => setView('tally')}>↗</button>}
                   {canEdit && (
                     <EntryEditButton label={`Correct ${item.party || 'entry'}`} onClick={() => setEditing(item.row)} />
+                  )}
+                  {!item.tally && item.row && canDeleteTarget(can, deleteTargetOf(item.row)) && (
+                    <EntryDeleteButton label={`Delete ${item.party || 'entry'}`} disabled={deletingEntry} onClick={() => deleteEntry(deleteTargetOf(item.row), item.row)} />
                   )}
                 </span>
               </div>

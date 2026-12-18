@@ -40,6 +40,10 @@ export const NAV = [
   { key: 'tally', label: 'Tally', icon: '▤', hidden: true },
   { key: 'bank', label: 'Bank Statement', icon: '▦' },
   { key: 'remarks', label: 'Same Remarks', icon: '≋' },
+  // Entries matched by hand on the Mismatched page (a dot shows new ones), and the original entries
+  // replaced with "Create new entry" (kept, marked reviewed).
+  { key: 'newmatch', label: 'Newly Matched', icon: '✓' },
+  { key: 'reviewed', label: 'Reviewed Entries', icon: '↺' },
   { key: 'partial', label: 'Partially Paid', icon: '◑' },
   { key: 'excess', label: 'Excess Amount', icon: '＋' },
   { key: 'audit', label: 'Audit Logs', icon: '☰', admin: true },
@@ -48,4 +52,4 @@ export const NAV = [
 ]
 
 // Pages that do not show the saved report of the selected date (no report notices on them).
-export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account'])
+export const DATELESS_VIEWS = new Set(['upload', 'audit', 'users', 'account', 'newmatch', 'reviewed'])

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
-import { EntryEditButton } from '../../components/EditEntryDialog'
+import { EntryDeleteButton, EntryEditButton } from '../../components/EditEntryDialog'
 import { useSessionState } from '../../lib/useSessionState'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
@@ -362,7 +362,7 @@ export default function TallyPage() {
         {
           key: 'delete', label: 'Delete', ariaLabel: 'Delete', text: () => '', noFilter: true, hideHeader: true, center: true,
           render: row => (
-            <button type="button" className="icon-btn danger" aria-label="Delete this transaction" title="Delete transaction" onClick={() => handleDelete(row)}>×</button>
+            <EntryDeleteButton label="Delete this transaction" onClick={() => handleDelete(row)} />
           ),
         }
       )

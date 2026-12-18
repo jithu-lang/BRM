@@ -3,7 +3,7 @@ import { useReport } from '../../app/ReportProvider'
 import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
 import { DateRangeButton } from '../../components/GlobalBar'
-import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
+import { EntryDeleteButton, EntryEditButton, canDeleteTarget, deleteTargetOf, editTargetOf } from '../../components/EditEntryDialog'
 import Icon, { ToolButton } from '../../components/Icons'
 import SearchToggle from '../../components/SearchToggle'
 import { formatAmount, formatPlain, has } from '../../lib/format'
@@ -41,7 +41,7 @@ function useSearchSort(rows, columns, query) {
 }
 
 // ---- Columns: only what is needed to match / correct -------------------------------------------
-function bankColumns(matchedMode) {
+function bankColumns(matchedMode, actions) {
   return [
     { key: 'date', label: 'Date', pct: matchedMode ? 19 : 15, min: matchedMode ? 124 : 92, text: r => niceDate(r.date), sort: r => r.isoDate },
     { key: 'remarks', label: 'Remarks', min: 150, text: r => [r.remarks, r.sameRemarks && 'same remarks'].filter(Boolean).join(' '),
@@ -55,6 +55,7 @@ function bankColumns(matchedMode) {
       : [
           { key: 'debit', label: 'Debit', pct: 14, min: 84, num: true, text: r => (r.debit ? formatPlain(r.debit) : ''), sort: r => r.debit, render: r => (r.debit ? formatPlain(r.debit) : <span className="none">—</span>) },
           { key: 'credit', label: 'Credit', pct: 14, min: 84, num: true, text: r => (r.credit ? formatPlain(r.credit) : ''), sort: r => r.credit, render: r => (r.credit ? <b>{formatPlain(r.credit)}</b> : <span className="none">—</span>) },
+          ...(actions ? [{ key: 'act', label: '', srLabel: 'Edit or delete', pct: 11, min: 70, render: actions }] : []),
         ]),
   ]
 }
@@ -66,7 +67,7 @@ function bookColumns(matchedMode, actions) {
       render: r => <span className="dt-party"><b>{r.party || '—'}</b><small><span className={`src-tag src-${r.source}`}>{sourceOf(r.source).short}</span>{[r.code, r.document].filter(has).join(' · ')}</small></span> },
     { key: 'ref', label: 'Reference', pct: 16, min: 84, text: r => r.reference || '', render: r => <span className="dt-ref">{r.reference || <span className="none">—</span>}</span> },
     { key: 'amount', label: 'Amount', pct: 16, min: 96, num: true, text: r => formatPlain(r.amount), sort: r => r.amount, render: r => <b>{formatAmount(r.amount)}</b> },
-    ...(matchedMode ? [] : [{ key: 'act', label: '', srLabel: 'Correct', pct: 8, min: 48, render: actions }]),
+    ...(matchedMode ? [] : [{ key: 'act', label: '', srLabel: 'Edit or delete', pct: 11, min: 70, render: actions }]),
   ]
 }
 
@@ -165,7 +166,7 @@ const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 export default function MatchDesk() {
   const { can } = useAuth()
-  const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow } = useReport()
+  const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow, deleteEntry, deletingEntry } = useReport()
   const { mode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
   const matchedMode = mode === 'matched'
 
@@ -262,13 +263,20 @@ export default function MatchDesk() {
   const bankRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.line, key: `p${i}|${p.line.key}`, pairIndex: i, pair: p })) : openBank
   const bookRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.book, key: `p${i}|${p.book.key}`, pairIndex: i, pair: p })) : [...openBooks, ...reversedBooks]
 
-  const actions = r => (r.tally
-    ? <button type="button" className="icon-btn" aria-label="Open in Tally" onClick={e => { e.stopPropagation(); setView('tally') }}>↗</button>
-    : can.edit && editTargetOf(r.row)
-      ? <EntryEditButton label={`Correct ${r.party || 'entry'}`} onClick={e => { e.stopPropagation(); setEditing(decorateRow ? decorateRow(r.row) : r.row) }} />
-      : null)
-  const bCols = useMemo(() => bankColumns(matchedMode), [matchedMode])
-  const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, decorateRow])
+  // Edit pencil and delete bin of a row (books side and bank side); both show on hover.
+  const actions = r => {
+    if (r.tally) return <button type="button" className="icon-btn" aria-label="Open in Tally" onClick={e => { e.stopPropagation(); setView('tally') }}>↗</button>
+    const name = r.party || r.remarks || 'entry'
+    const removable = r.row && canDeleteTarget(can, deleteTargetOf(r.row))
+    return (
+      <span className="row-icon-actions">
+        {can.edit && r.row && editTargetOf(r.row) && <EntryEditButton label={`Correct ${name}`} onClick={e => { e.stopPropagation(); setEditing(decorateRow ? decorateRow(r.row) : r.row) }} />}
+        {removable && <EntryDeleteButton label={`Delete ${name}`} disabled={deletingEntry} onClick={e => { e.stopPropagation(); deleteEntry(deleteTargetOf(r.row), r.row) }} />}
+      </span>
+    )
+  }
+  const bCols = useMemo(() => bankColumns(matchedMode, actions), [matchedMode, can.edit, can.admin, decorateRow, deletingEntry])
+  const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, can.admin, decorateRow, deletingEntry])
 
   // Matched face: one search / sort for the pairs, so the rows stay side by side.
   const [pairSort, setPairSort] = useState({ side: null, key: null, dir: 'asc' })

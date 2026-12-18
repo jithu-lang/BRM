@@ -8,6 +8,7 @@ import { MatchProvider, useMatch } from '../modules/matching/MatchContext'
 import FlipPill from '../modules/matching/FlipPill'
 import MatchDesk from '../modules/matching/MatchDesk'
 import CarryPage from '../modules/carry/CarryPage'
+import { NewlyMatchedPage, ReviewedPage } from '../modules/matched/ManualMatchPages'
 import HoverTip from '../components/HoverTip'
 import UploadTray from '../components/UploadTray'
 import EditEntryDialog from '../components/EditEntryDialog'
@@ -28,7 +29,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { useSessionState } from '../lib/useSessionState'
 
 // Pages that render without a saved report (their TMB / HDFC tables do not need one).
-const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'books', 'collection', 'receipt', 'tally', 'remarks', 'mismatch'])
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'books', 'collection', 'receipt', 'tally', 'remarks', 'mismatch', 'newmatch', 'reviewed'])
 const BOOK_VIEWS = new Set(['books', 'collection', 'receipt', 'tally'])
 
 export default function App() {
@@ -58,6 +59,8 @@ function ModuleView({ moduleKey, compare = false }) {
     case 'carry': return <CarryPage />
     case 'books': case 'collection': case 'receipt': case 'tally': return <BooksPage openTab={moduleKey} />
     case 'remarks': return <SameRemarksPage />
+    case 'newmatch': return <NewlyMatchedPage />
+    case 'reviewed': return <ReviewedPage />
     case 'bank': return <BankPage compact={compare} />
     case 'partial': return <PartialPage />
     case 'excess': return <ExcessPage />
@@ -176,7 +179,7 @@ function Notifications({ uploadedCount, effectiveEdits, message, error, setView 
 }
 
 function Shell() {
-  const { mode: matchMode } = useMatch()
+  const { mode: matchMode, unseenCount } = useMatch()
   const matchFace = matchMode === 'matched' ? 'Matched' : 'Mismatched'
   const { user, logout, can } = useAuth()
   // Which table is on the left, per compared module: kept when leaving the page and coming back.
@@ -295,6 +298,7 @@ function Shell() {
               aria-current={view === item.key && !compareKey ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
               <span className="rail-label">{item.label}</span>
+              {item.key === 'newmatch' && unseenCount > 0 && view !== 'newmatch' && <i className="rail-dot" aria-label={`${unseenCount} new`} />}
               {(() => { const n = item.key === 'carry' ? allTotal : item.key === 'books' ? (counts.collection || 0) + (counts.receipt || 0) : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
             </button>
           ))}

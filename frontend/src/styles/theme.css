@@ -1327,12 +1327,10 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ui .search-count, .ui .comparison-toolbar .search-count, .ui .compare-scroll .entry-toolbar .search-count { flex: 0 0 auto; margin: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .ui .search-count b { color: var(--muted); font-weight: 700; }
 .ui .tool-icons, .ui .entry-toolbar-actions.tool-icons { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
-.ui .tool-icon-btn { position: relative; display: inline-grid; place-items: center; width: 34px; min-width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #5f6368; box-shadow: none; cursor: pointer; transition: background-color .15s, color .15s; }
+.ui .tool-icon-btn { display: inline-grid; place-items: center; width: 34px; min-width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #5f6368; box-shadow: none; cursor: pointer; transition: background-color .15s, color .15s; }
 .ui .tool-icon-btn:hover:not(:disabled), .ui .tool-icon-btn:focus-visible { background: rgba(60, 64, 67, .08); color: var(--ink); outline: none; }
 .ui .tool-icon-btn:disabled { opacity: .45; cursor: default; }
 .ui .tool-icon-btn .icon { width: 20px; height: 20px; stroke-width: 1.8; }
-.ui .tool-icon-btn[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; padding: 4px 8px; border-radius: 6px; background: #1f2a24; color: #fff; font: 600 11px/1.3 var(--font); white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .12s, transform .12s; }
-.ui .tool-icon-btn[data-tip]:hover::after, .ui .tool-icon-btn[data-tip]:focus-visible::after { opacity: 1; transform: none; }
 @media print { .ui .tool-icons { display: none; } }
 
 /* ── Search opens from an icon; header tags and counts without white chips ── */
@@ -1346,3 +1344,31 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ui .date-tag.location { background: transparent; color: var(--ok); }
 .ui .search-count.push-right { margin-left: auto; }
 .ui .search-count.push-right + .tool-icons { margin-left: 0; }
+
+/* ── Delete bin beside the edit pencil: both appear when the row is hovered ── */
+.ui .icon-btn.entry-delete-btn { background: transparent; color: var(--bad); }
+.ui .icon-btn.entry-delete-btn:hover:not(:disabled) { background: rgba(190, 60, 60, .09); box-shadow: none; }
+.ui .icon-btn.entry-delete-btn:focus-visible { outline: 2px solid var(--bad); outline-offset: 2px; }
+.ui .row-icon-actions { display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
+.ui .row-icon-actions .icon-btn, .ui .e-actions .icon-btn { width: 30px; height: 30px; }
+/* Delete icons (rows, upload history) stay hidden until their row is hovered or focused. */
+.ui .icon-btn.entry-delete-btn, .ui .icon-btn.entry-delete-btn:disabled, .ui .history-icon-button.history-delete-icon, .ui .history-icon-button.history-delete-icon:disabled { opacity: 0; pointer-events: none; transition: opacity .12s; }
+.ui :is(tr, .entry-row):is(:hover, :focus-within) .icon-btn.entry-delete-btn,
+.ui tr:is(:hover, :focus-within) .history-icon-button.history-delete-icon { opacity: 1; pointer-events: auto; }
+.ui :is(tr, .entry-row):is(:hover, :focus-within) .icon-btn.entry-delete-btn:disabled,
+.ui tr:is(:hover, :focus-within) .history-icon-button.history-delete-icon:disabled { opacity: .4; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .ui .desk-table .entry-edit-btn { opacity: 0; pointer-events: none; }
+  .ui .desk-table tr:is(:hover, :focus-within) .entry-edit-btn { opacity: 1; pointer-events: auto; }
+}
+
+/* ── Newly matched / Reviewed entries ── */
+.ui .new-tag { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 3px; padding: 1px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-size: 10.5px; font-weight: 800; letter-spacing: .02em; }
+.ui .new-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ui .reviewed-tag { width: fit-content; padding: 1px 8px; border-radius: 999px; background: #f4ecdf; color: #8a5a12; font-size: 10.5px; font-weight: 800; }
+.ui .rail-btn { position: relative; }
+.ui .rail-btn .rail-dot { top: 8px; right: 10px; box-shadow: 0 0 0 2px var(--white); animation: rail-dot-pulse 1.8s ease-in-out infinite; }
+@keyframes rail-dot-pulse { 50% { box-shadow: 0 0 0 5px rgba(200, 60, 60, .18); } }
+.ui code.match-uid { white-space: nowrap; font-size: 12px; }
+.ui .desk-table td:has(.row-icon-actions) { padding-inline: 4px; text-overflow: clip; }
+.ui .desk-table .row-icon-actions .icon-btn { width: 28px; height: 28px; }

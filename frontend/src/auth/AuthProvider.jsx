@@ -56,6 +56,7 @@ export function AuthProvider({ children }) {
     if (!response.ok) throw new Error(describeError(data, rawText, response.status))
     setAccessToken(data.access_token, data.expires_in)
     announceToken(data)
+    try { window.sessionStorage.setItem('brm-signed-in-now', '1') } catch { /* private mode */ } // the app opens on Upload
     setUser(data.user); setStatus('signedIn'); setNotice(''); setShowLoginSplash(true)
   }, [])
 

@@ -41,6 +41,15 @@ export function MatchProvider({ children }) {
     return () => { alive = false }
   }, [dataVersion])
 
+  // Newly matched: matches made after the reviewer last opened that module show a dot on it.
+  const [seenAt, setSeenAt] = useState(() => { try { return window.localStorage.getItem('brm-newmatch-seen') || '' } catch { return '' } })
+  const unseenCount = useMemo(() => manual.filter(m => m.matched_at && (!seenAt || m.matched_at > seenAt)).length, [manual, seenAt])
+  const markMatchesSeen = useCallback(() => {
+    const now = new Date().toISOString()
+    setSeenAt(now)
+    try { window.localStorage.setItem('brm-newmatch-seen', now) } catch { /* private mode */ }
+  }, [])
+
   const byBook = useMemo(() => new Map(manual.map(m => [m.book.key, m])), [manual])
   const bankKeys = useMemo(() => new Set(manual.map(m => `${m.bank.source}:${m.bank.id}`)), [manual])
 
@@ -75,7 +84,8 @@ export function MatchProvider({ children }) {
 
   const value = useMemo(() => ({
     mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, clearLastAction: () => setLastAction(null),
-  }), [mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction])
+    seenAt, unseenCount, markMatchesSeen,
+  }), [mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, seenAt, unseenCount, markMatchesSeen])
   return <MatchCtx.Provider value={value}>{children}</MatchCtx.Provider>
 }
 

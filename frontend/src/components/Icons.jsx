@@ -26,6 +26,9 @@ const PATHS = {
   store: <><path d="M4 9.5 5.5 4h13L20 9.5" /><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" /><path d="M5.5 12v8h13v-8" /><path d="M10 20v-4.5h4V20" /></>,
   carry: <><path d="M4 7h11a4 4 0 0 1 0 8H7" /><path d="m10 11-3 4 3 4" /></>,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5" /><path d="M12 16.5h.01" /></>,
+  trash: <><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></>,
+  check: <><circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16.5 9.5" /></>,
+  history: <><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3 4v4h4" /><path d="M12 8v4.5l3 2" /></>,
   print: <><path d="M7 9V3.5h10V9" /><rect x="3.5" y="9" width="17" height="8" rx="2" /><path d="M7 14h10v6.5H7z" /><path d="M17 12h.01" /></>,
   download: <><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></>,
   doc: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10 13h6M10 17h6" /></>,
@@ -44,7 +47,7 @@ export default function Icon({ name, size = 20, className = '', title }) {
 // Icon of each module (left rail, top navigation).
 export const MODULE_ICONS = {
   mismatch: 'alert', carry: 'carry', books: 'collection', upload: 'upload', collection: 'collection', receipt: 'receipt', tally: 'tally', bank: 'bank',
-  remarks: 'layers', partial: 'clock', excess: 'plus', audit: 'clipboard', users: 'users', account: 'settings',
+  remarks: 'layers', newmatch: 'check', reviewed: 'history', partial: 'clock', excess: 'plus', audit: 'clipboard', users: 'users', account: 'settings',
 }
 
 // Small round icon button with its name shown on hover (Print, Export…).

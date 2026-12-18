@@ -12,17 +12,37 @@ import { readReports } from '../lib/reportCache'
 
 // The report of the selected date: state, actions (upload, reconcile, rerun, corrections) and
 // derived table data. Pages read it with useReport().
+// What the delete confirmation calls each kind of source row.
+const DELETE_LABELS = {
+  collection_sheet: 'food collection entry', cig_receipt_sheet: 'receipt register entry', challan_statement: 'challan entry',
+  tmb_receipt: 'TMB SOA entry', hdfc_receipt: 'HDFC SOA entry', bank_statement: 'bank statement line',
+  tmb_bank_statement: 'TMB bank statement line', hdfc_bank_statement: 'HDFC bank statement line',
+}
+
+// Signing in, or opening the app afresh, always lands on Upload. Only a browser refresh keeps the
+// page that was open (the view and compare panel in the address bar).
+function startsOnUpload() {
+  try {
+    if (window.sessionStorage.getItem('brm-signed-in-now')) {
+      window.sessionStorage.removeItem('brm-signed-in-now')
+      return true
+    }
+  } catch { /* private mode */ }
+  try { return window.performance?.getEntriesByType?.('navigation')?.[0]?.type !== 'reload' } catch { return true }
+}
+
 function initialFromUrl() {
+  const fresh = startsOnUpload()
   try {
     const q = new URLSearchParams(window.location.search)
     const date = q.get('date')
     const view = q.get('view')
     return {
       date: validIso(date) ? date : todayIso(),
-      view: NAV.some(n => n.key === view) ? view : 'mismatch',
-      compare: NAV.some(n => n.key === q.get('compare') && !n.home) ? q.get('compare') : '',
+      view: !fresh && NAV.some(n => n.key === view) ? view : 'upload',
+      compare: !fresh && NAV.some(n => n.key === q.get('compare') && !n.home) ? q.get('compare') : '',
     }
-  } catch { return { date: todayIso(), view: 'mismatch', compare: '' } }
+  } catch { return { date: todayIso(), view: 'upload', compare: '' } }
 }
 
 // Several dates' saved reports as one report: rows, partially paid, excess, register entries and
@@ -809,7 +829,7 @@ export function ReportProvider({ children }) {
   async function deleteEntry(target, row = null) {
     if (!target || busy || uploading || deletingEntry) return
     const receipt = target.target === 'cigarette' || String(target.role || '').includes('receipt')
-    const label = receipt ? 'receipt register entry' : 'food collection entry'
+    const label = DELETE_LABELS[target.role] || (receipt ? 'receipt register entry' : 'food collection entry')
     if (!await requestDeleteConfirmation(
       'Delete this entry?',
       `Are you sure you want to delete this ${label}? This removes the source row and rebuilds the report.`,
@@ -825,7 +845,8 @@ export function ReportProvider({ children }) {
       if (!response.ok) throw new Error(describeError(data, rawText, response.status))
       if (dateRef.current === day) await loadDate(day)
       await loadAllCarry(true)
-      setMessage(`${receipt ? 'Receipt' : 'Source'} entry deleted and report updated.`)
+      bumpData()
+      setMessage(`${label.charAt(0).toUpperCase()}${label.slice(1)} deleted and report updated.`)
     } catch (err) {
       setError(err?.message || 'Could not delete the entry.')
     } finally {
