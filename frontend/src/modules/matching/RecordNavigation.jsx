@@ -32,7 +32,7 @@ export function useRecordJump(container, target, available) {
   useEffect(() => {
     if (!target || !available || !container.current) return
     const pane = container.current
-    const row = pane.querySelector(`[data-compare-record="${CSS.escape(target.key)}"]`)
+    const row = pane.querySelector(`[data-compare-record="${window.CSS.escape(target.key)}"]`)
     if (!row || (lastRow.current?.target === target && lastRow.current.row === row)) return
     lastRow.current = { target, row }
     const header = pane.querySelector('thead, .entry-head')?.getBoundingClientRect().height || 0

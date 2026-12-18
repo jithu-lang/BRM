@@ -35,7 +35,15 @@ def list_manual_matches(request: Request, start: Optional[str] = None, end: Opti
         first, last = last, first
     if first and last and (last - first).days > service.MAX_DAYS:
         raise HTTPException(status_code=400, detail=f"Choose a range of at most {service.MAX_DAYS} days.")
-    return cached_json(request, f"manual-matches:v1:{first}:{last}", lambda: service.list_matches(db, first, last))
+    return cached_json(request, f"manual-matches:v2:{first}:{last}", lambda: service.list_matches(db, first, last))
+
+
+class JournalIn(BaseModel):
+    """The corrected entry (match bar edited, "Create new entry")."""
+    date: Optional[str] = None
+    party: Optional[str] = Field(None, max_length=255)
+    ref: Optional[str] = Field(None, max_length=255)
+    amount: Optional[float] = None
 
 
 class MatchIn(BaseModel):
@@ -49,12 +57,15 @@ class MatchIn(BaseModel):
     bank_row_id: int
     bank_date: str
     note: Optional[str] = Field(None, max_length=2000)
+    journal: Optional[JournalIn] = None
 
 
 @router.post("")
 def create_manual_match(payload: MatchIn, user: CurrentUser = Depends(can_edit), __=Depends(rate_limit("reconcile")), db=Depends(get_db)):
     _day(payload.bank_date, "Bank date")
     _day(payload.book_date, "Book date")
+    if payload.journal is not None:
+        _day(payload.journal.date, "New entry date")
     match = service.create_match(db, user, payload)
     invalidate_data()
     return match

@@ -1144,29 +1144,6 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
   .ui .carry-panel .e-actions:empty { display: none; }
 }
 
-/* Record rows share the same light hover colors across lists and tables. */
-.ui :is(.entry-row.ok, tr.row-ok, tr.tone-ok) { --record-hover: #eaf5ed; }
-.ui :is(.entry-row.bad, tr.row-bad, tr.tone-bad) { --record-hover: #fbecee; }
-.ui :is(.entry-row.warn, tr.tone-warn) { --record-hover: #fbf1e1; }
-.ui :is(.entry-row.muted, tr.tone-muted, .bill-table tr:not(.row-ok, .row-bad):has(.ref-glow.muted)) {
-  --record-hover: #eaeceb;
-}
-
-@media (hover: hover) {
-  .ui .entry-list .entry-row:not(.entry-head):hover,
-  .ui .entry-list .entry-row:nth-child(odd):not(.entry-head):hover,
-  .ui :is(.bill-table, .upload-history-table, .upload-preview-table, .desk-table) tbody tr:not(.is-selected, .desk-empty):hover td {
-    background-color: var(--record-hover, #f2f6f3);
-  }
-}
-
-.ui .icon-btn.entry-edit-btn { background: transparent; color: var(--brand-2); }
-.ui .icon-btn.entry-edit-btn:hover { background: rgba(47, 125, 95, .09); box-shadow: none; }
-.ui .icon-btn.entry-edit-btn:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) {
-  .ui .entry-edit-btn { opacity: 0; pointer-events: none; }
-  .ui :is(tr, .entry-row):is(:hover, :focus-within) .entry-edit-btn { opacity: 1; pointer-events: auto; }
-}
 
 /* Red (mismatch) / green (matched) rows stay coloured on the alternating rows too */
 .ui .bill-table tbody tr.row-ok:nth-child(n) td:not(.empty) { background-color: #edf7ef; }
@@ -1310,3 +1287,62 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 }
 .ui .month-dropdown-list button:is(:hover, [aria-pressed="true"]) { background: var(--ok-bg); color: var(--brand); }
 .ui .month-dropdown :is(summary, button):focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+/* Review desk: the score ring and candidate switcher in the match bar (used by MatchDesk) */
+.ui .score-ring { --c: #ff9a8f; width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--c) var(--p), rgba(255, 255, 255, .12) 0); }
+.ui .score-ring.ok { --c: var(--lime); }
+.ui .score-ring.warn { --c: #f2cb97; }
+.ui .score-ring > span { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: #2c302e; font-size: 16px; font-weight: 800; }
+.ui .score-ring small { font-size: 10px; }
+.ui .md-nav { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: rgba(255, 255, 255, .7); }
+.ui .md-nav button { width: 22px; min-width: 0; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; cursor: pointer; }
+.ui .md-picked { font-size: 11px; color: var(--lime); font-weight: 700; }
+
+/* Candidate score badge on the suggested rows (MatchReview › CandidateBadge) */
+.ui :is(.review-gauge, .review-candidate, .review-candidate-badge).possible { --review-zone: var(--warn); }
+.ui :is(.review-gauge, .review-candidate, .review-candidate-badge).likely { --review-zone: var(--ok); }
+.ui :is(.review-gauge, .review-candidate, .review-candidate-badge).strong { --review-zone: var(--brand); }
+.ui .review-candidate-badge { display: inline-grid; width: 28px; height: 28px; margin: 0 5px 3px 0; place-items: center; vertical-align: middle; border-radius: 50%; background: conic-gradient(var(--review-zone) var(--score), var(--line) 0); }
+.ui .review-candidate-badge b { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--white); color: var(--ink); font-size: 10px; }
+.ui .desk-table tbody tr.is-active-candidate { outline: 2px solid var(--brand-2); outline-offset: -2px; border-radius: var(--radius-md); }
+
+/* Upload page: the selected report date in the history tables */
+.ui tr.history-date-selected td:first-child { box-shadow: inset 4px 0 0 var(--brand-2); }
+
+/* ── Calm toolbars: small date pill + search, icon-only Print / Export, counts only while searching ── */
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .table-date-pill { height: 34px; padding: 2px; box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .table-date-pill button { height: 30px; font-size: 12px; }
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .table-date-pill .table-date-step { width: 22px; font-size: 16px; }
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .table-date-pill .table-date-current { gap: 5px; padding-inline: 4px; font-weight: 600; }
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .table-date-pill .table-date-today { padding-inline: 9px; font-size: 11.5px; }
+.ui :is(.register-toolbar, .entry-toolbar, .desk-tools) .global-range-btn, .ui .compare-scroll .entry-toolbar .global-range-btn, .ui .compare-scroll .register-toolbar .global-range-btn { height: 34px; padding: 0 12px; font-size: 12.5px; gap: 6px; box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .register-search-combo, .ui .desk-search, .ui .desk-tools .desk-search { flex: 0 1 220px; height: 34px; min-width: 120px; padding: 0 11px; gap: 6px; box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .register-search-combo .register-search { height: 32px; font-size: 13px; }
+.ui .desk-search input { font-size: 13px; }
+.ui .register-toolbar > .register-search { flex: 0 1 300px; height: 34px; font-size: 13px; }
+.ui .mismatch-search, .ui .entry-toolbar .mismatch-search, .ui .compare-scroll .entry-toolbar .mismatch-search { flex: 0 1 240px; height: 34px; min-width: 120px; padding: 0 11px; gap: 6px; box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .mismatch-search input, .ui .compare-scroll .entry-toolbar .mismatch-search input { width: 100%; min-width: 0; font-size: 13px; }
+.ui .register-toolbar, .ui .entry-toolbar, .ui .desk-tools { gap: 6px; }
+.ui .entry-toolbar { justify-content: flex-start; }
+.ui .search-count, .ui .comparison-toolbar .search-count, .ui .compare-scroll .entry-toolbar .search-count { flex: 0 0 auto; margin: 0; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ui .search-count b { color: var(--muted); font-weight: 700; }
+.ui .tool-icons, .ui .entry-toolbar-actions.tool-icons { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; margin-left: auto; }
+.ui .tool-icon-btn { position: relative; display: inline-grid; place-items: center; width: 34px; min-width: 34px; height: 34px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #5f6368; box-shadow: none; cursor: pointer; transition: background-color .15s, color .15s; }
+.ui .tool-icon-btn:hover:not(:disabled), .ui .tool-icon-btn:focus-visible { background: rgba(60, 64, 67, .08); color: var(--ink); outline: none; }
+.ui .tool-icon-btn:disabled { opacity: .45; cursor: default; }
+.ui .tool-icon-btn .icon { width: 20px; height: 20px; stroke-width: 1.8; }
+.ui .tool-icon-btn[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; padding: 4px 8px; border-radius: 6px; background: #1f2a24; color: #fff; font: 600 11px/1.3 var(--font); white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .12s, transform .12s; }
+.ui .tool-icon-btn[data-tip]:hover::after, .ui .tool-icon-btn[data-tip]:focus-visible::after { opacity: 1; transform: none; }
+@media print { .ui .tool-icons { display: none; } }
+
+/* ── Search opens from an icon; header tags and counts without white chips ── */
+.ui .search-toggle { display: inline-flex; flex: 0 1 240px; align-items: center; gap: 6px; width: 240px; min-width: 140px; height: 34px; padding: 0 4px 0 11px; border-radius: 999px; background: var(--white); color: var(--muted); box-shadow: 0 1px 3px rgba(20, 40, 30, .12); animation: search-open .16s ease-out; }
+.ui .search-toggle input { flex: 1; width: 100%; min-width: 0; height: 32px; padding: 0; border: 0 !important; outline: none; background: transparent; box-shadow: none !important; color: var(--ink); font: 500 13px var(--font); }
+.ui .search-toggle-close { display: inline-grid; place-items: center; width: 26px; min-width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #5f6368; font-size: 17px; line-height: 1; cursor: pointer; }
+.ui .search-toggle-close:hover { background: rgba(60, 64, 67, .08); color: var(--ink); }
+@keyframes search-open { from { opacity: 0; transform: scaleX(.6); transform-origin: right; } to { opacity: 1; transform: none; } }
+.ui .count-pill { padding: 0; background: transparent; box-shadow: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.ui .date-tag { background: transparent; padding: 0 4px; color: var(--muted); font-weight: 600; }
+.ui .date-tag.location { background: transparent; color: var(--ok); }
+.ui .search-count.push-right { margin-left: auto; }
+.ui .search-count.push-right + .tool-icons { margin-left: 0; }

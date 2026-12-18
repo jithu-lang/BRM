@@ -4,7 +4,8 @@ import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/clie
 import { useAuth } from '../../auth/AuthProvider'
 import { DateRangeButton } from '../../components/GlobalBar'
 import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
-import Icon from '../../components/Icons'
+import Icon, { ToolButton } from '../../components/Icons'
+import SearchToggle from '../../components/SearchToggle'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import { SOURCES, sourceOf } from '../mismatch/entries'
@@ -71,13 +72,16 @@ function bookColumns(matchedMode, actions) {
 
 // ---- Dock: the pair being looked at -------------------------------------------------------------
 const CHECK = {
-  amount: { same: ['ok', 'Same amount'], close: ['warn', 'Amount within 1%'], near: ['warn', 'Amount within 5%'], side: ['warn', 'Amount on the other side'], none: ['bad', 'Different amount'] },
-  reference: { same: ['ok', 'Reference found'], last4: ['ok', 'Last 4 digits match'], part: ['warn', 'Reference partly found'], none: ['bad', 'Reference not in the bank line'], missing: ['muted', 'No reference on the entry'] },
+  amount: { same: ['ok', 'Same amount'], close: ['warn', 'Amount within 1%'], side: ['warn', 'Amount on the other side'], different: ['bad', 'Different amount'], missing: ['muted', 'No amount on the entry'] },
+  reference: {
+    full: ['ok', 'Transaction id matches'], exact: ['ok', 'Reference matches'], cheque: ['ok', 'Cheque number matches'], last4: ['ok', 'Last 4 digits match'],
+    different: ['bad', 'Reference differs from the bank line'], missing: ['muted', 'No reference to compare'], 'date-only': ['muted', 'Reference is only a date'],
+  },
 }
 
 function Checks({ c }) {
-  const [aTone, aText] = CHECK.amount[c.amount.level]
-  const [rTone, rText] = CHECK.reference[c.reference]
+  const [aTone, aText] = CHECK.amount[c.amount?.level] || CHECK.amount.different
+  const [rTone, rText] = CHECK.reference[c.reference?.level ?? c.reference] || CHECK.reference.missing
   const dTone = c.days === null ? 'muted' : c.days <= 3 ? 'ok' : c.days <= 7 ? 'warn' : 'bad'
   const dText = c.days === null ? 'No date to compare' : c.days === 0 ? 'Same day' : `${c.days} ${c.days === 1 ? 'day' : 'days'} apart`
   return (
@@ -426,8 +430,6 @@ export default function MatchDesk() {
     return list.reduce((n, i) => ({ ...n, [i.source]: (n[i.source] || 0) + 1, all: n.all + 1 }), { all: 0 })
   }, [matchedMode, books.matched, inBookDays, onThisBank, openBooksAll])
   const bookSources = [{ key: 'all', label: 'All', count: bookCounts.all }, ...SOURCES.filter(s => bookCounts[s.key]).map(s => ({ key: s.key, label: s.short, count: bookCounts[s.key] }))]
-  const bankTotal = bankShown.reduce((t, r) => t + (r.amount || 0), 0)
-  const bookTotal = bookShown.reduce((t, r) => t + (r.amount || 0), 0)
   const face = matchedMode ? 'Matched' : 'Mismatched'
 
   const toolbar = (side) => {
@@ -440,13 +442,12 @@ export default function MatchDesk() {
     return (
       <div className="desk-tools">
         <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
-        <label className="register-search-combo desk-search">
-          <Icon name="search" size={16} />
-          <input value={isBank ? bankQuery : bookQuery} onChange={e => (isBank ? setBankQuery : setBookQuery)(e.target.value)} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} aria-label={`Search ${title}`} />
-        </label>
-        <span className="desk-count">{rows.length.toLocaleString('en-IN')} · {formatAmount(isBank ? bankTotal : bookTotal)}</span>
-        <button type="button" className="outline" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)}>Print</button>
-        <button type="button" className="outline blue" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${face.toLowerCase()}_${daysLabel(days)}.csv`)}>Export</button>
+        {(isBank ? bankQuery : bookQuery).trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
+        <span className="tool-icons">
+          <SearchToggle value={isBank ? bankQuery : bookQuery} onChange={isBank ? setBankQuery : setBookQuery} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+          <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
+          <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${face.toLowerCase()}_${daysLabel(days)}.csv`)} />
+        </span>
       </div>
     )
   }

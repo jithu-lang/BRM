@@ -10,6 +10,7 @@ import pandas as pd
 from app.modules.uploads.parsing.roles import (
     ROLE_HEADERS, detect_role, identify_bank, is_bank_total_row, is_statement_of_account, matches_role, normalize_header,
 )
+from app.modules.uploads.parsing.raw_sheets import drop_duplicate_sheets
 from app.modules.uploads.parsing.values import json_value
 from app.modules.sources.repository import ROLE_MODELS
 from app.common.dates import ROLE_DATE_FIELDS
@@ -337,6 +338,7 @@ def read_documents(content: bytes, filename: str, role_override: str | None = No
         frames = list(pd.read_excel(BytesIO(content), sheet_name=None, header=None, dtype=object, engine="xlrd").items())
     else:
         raise ValueError("Only CSV, XLSX and XLS files are supported.")
+    frames = drop_duplicate_sheets(frames)  # the same sheet twice in one file: read it once
     if role_override and role_override not in ROLE_MODELS:
         raise ValueError("Unknown document type.")
     docs = []

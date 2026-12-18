@@ -118,7 +118,7 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, dat
   const lastMonthStart = `${lastMonthEnd.slice(0, 7)}-01`
 
   const label = rangeActive
-    ? `${rangeDates.length} dates · ${formatDay(rangeDates[0], false)} – ${formatDay(rangeDates[rangeDates.length - 1], false)}`
+    ? shortRange(rangeDates[0], rangeDates[rangeDates.length - 1])
     : 'Date range'
   return (
     <div className={`range-wrap${calendarStrip ? ' range-wrap-strip' : ''}`} ref={boxRef}>
@@ -198,6 +198,15 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, dat
 }
 
 // ---- Find on page (Ctrl+F) --------------------------------------------------------------------
+// "01 Apr – 30 Nov 2026": the year once when both ends share it.
+function shortRange(first, last) {
+  if (!validIso(first) || !validIso(last)) return 'Date range'
+  if (first === last) return formatDay(first, false)
+  const end = formatDay(last, false)
+  const start = first.slice(0, 4) === last.slice(0, 4) ? formatDay(first, false).replace(/\s*\d{4}$/, '') : formatDay(first, false)
+  return `${start} – ${end}`
+}
+
 const HIGHLIGHTS = typeof window !== 'undefined' && window.CSS && 'highlights' in window.CSS && typeof window.Highlight === 'function'
 
 function clearHighlights() {

@@ -4,6 +4,7 @@ import { DateCtx } from '../../app/DateContext'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
+import SearchToggle from '../../components/SearchToggle'
 import { RefGlow } from '../../components/cells'
 import { formatDay, formatStamp } from '../../lib/dates'
 import { brtLabel, formatPlain } from '../../lib/format'
@@ -63,7 +64,7 @@ export default function SameRemarksPage() {
         chip={summary ? `${summary.groups} ${summary.groups === 1 ? 'group' : 'groups'} · ${summary.to_review ?? 0} to review` : ''}
       />
       <div className="remarks-toolbar">
-        <input className="remarks-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search remarks, amount, collection number, review id…" />
+        <SearchToggle value={query} onChange={setQuery} placeholder="Search remarks, amount, collection number, review id…" label="Search same remarks" />
         <label className="remarks-toggle"><input type="checkbox" checked={onlyOpen} onChange={e => setOnlyOpen(e.target.checked)} /> Only groups still to review</label>
         <button type="button" className="secondary" onClick={() => setTick(t => t + 1)}>Refresh</button>
       </div>

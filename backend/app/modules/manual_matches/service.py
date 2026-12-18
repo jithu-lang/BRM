@@ -27,6 +27,9 @@ def to_json(m: ManualMatch) -> dict:
                  "party": m.book_party, "ref": m.book_ref, "amount": num(m.book_amount)},
         "bank": {"source": m.bank_source, "id": m.bank_row_id, "date": m.bank_date.isoformat() if m.bank_date else None,
                  "remarks": m.bank_remarks, "chq_no": m.bank_chq_no, "amount": num(m.bank_amount)},
+        "kind": m.kind or "match",
+        "journal": ({"date": m.new_date.isoformat() if m.new_date else None, "party": m.new_party,
+                     "ref": m.new_ref, "amount": num(m.new_amount)} if (m.kind or "match") == "journal" else None),
         "note": m.note, "matched_by": m.matched_by_name,
         "matched_at": m.matched_at.isoformat() if m.matched_at else None,
     }
@@ -75,6 +78,13 @@ def create_match(db, actor, payload) -> dict:
     if line is None:
         raise HTTPException(status_code=404, detail="That bank statement line is no longer in the current upload for its date.")
     book_day = date.fromisoformat(payload.book_date) if payload.book_date else None
+    journal = getattr(payload, "journal", None)
+    note = (payload.note or "").strip() or None
+    if journal is not None:
+        if journal.amount is None or journal.amount <= 0:
+            raise HTTPException(status_code=400, detail="The new entry needs an amount.")
+        if not note:
+            raise HTTPException(status_code=400, detail="Write a note: why the entry is reversed and re-entered.")
     match = ManualMatch(
         match_uid=_new_uid(db, book_day or bank_day),
         book_source=payload.book_source, book_key=book_key, book_date=book_day,
@@ -83,12 +93,18 @@ def create_match(db, actor, payload) -> dict:
         bank_source=payload.bank_source, bank_row_id=payload.bank_row_id, bank_date=line["date"],
         bank_remarks=line["remarks"], bank_chq_no=(line["chq_no"] or None),
         bank_amount=line["credit"] or line["debit"],
-        note=(payload.note or "").strip() or None,
+        note=note,
+        kind="journal" if journal is not None else "match",
+        new_date=date.fromisoformat(journal.date) if journal is not None and journal.date else None,
+        new_party=((journal.party or "")[:255] or None) if journal is not None else None,
+        new_ref=((journal.ref or "")[:255] or None) if journal is not None else None,
+        new_amount=journal.amount if journal is not None else None,
         matched_by=actor.id, matched_by_name=actor.username, matched_at=datetime.now(timezone.utc),
     )
     db.add(match)
     db.flush()
-    audit.record(db, actor.actor, "manual_match.create", entity_type="book_entry", entity_id=book_key,
+    action = "manual_match.journal" if journal is not None else "manual_match.create"
+    audit.record(db, actor.actor, action, entity_type="book_entry", entity_id=book_key,
                  report_date=book_day or bank_day, after=to_json(match), meta={"match_uid": match.match_uid})
     db.commit()
     return to_json(match)

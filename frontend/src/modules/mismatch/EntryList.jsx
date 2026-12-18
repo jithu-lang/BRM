@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
-import Icon from '../../components/Icons'
+import { ToolButton } from '../../components/Icons'
+import SearchToggle from '../../components/SearchToggle'
 import { tipProps } from '../../components/HoverTip'
 import { PendingLine } from '../../components/PendingLine'
 import { formatAmount, has } from '../../lib/format'
@@ -54,7 +55,6 @@ export default function EntryList({ items, compact = false, registerLayout = fal
       .filter(item => activeFilters.every(([column, value]) => String(column.text(item) ?? '').toLowerCase().includes(value)))
       .map(item => ({ ...item, row: decorateRow && !item.tally ? decorateRow(item.row) : item.row }))
   }, [items, query, filters, columns, showColumnFilters, decorateRow])
-  const total = shown.reduce((sum, item) => sum + item.amount, 0)
 
   function exportCsv() {
     const esc = value => `"${String(value ?? '').replace(/"/g, '""')}"`
@@ -77,17 +77,12 @@ export default function EntryList({ items, compact = false, registerLayout = fal
       {search && (
         <div className="entry-toolbar">
           {showDateRange && <DateRangeButton singlePill calendarStrip datesValue={dateValues} onDatesChange={onDateValuesChange} loading={dateLoading} />}
-          <label className="mismatch-search">
-            <Icon name="search" size={17} />
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search party, reference, amount…" aria-label="Search entries" />
-          </label>
-          {shown.length > 0 && <span className="entry-total"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'entry' : 'entries'} · <b>{formatAmount(total)}</b></span>}
-          {showDateRange && (
-            <div className="entry-toolbar-actions" role="group" aria-label="Print and export">
-              <button type="button" className="outline" onClick={() => window.print()}>Print</button>
-              <button type="button" className="outline blue" aria-label="Export CSV" onClick={exportCsv}>Export</button>
-            </div>
-          )}
+          {query.trim() && <span className="entry-total search-count"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'result' : 'results'}</span>}
+          <div className="entry-toolbar-actions tool-icons" role="group" aria-label="Search, print and export">
+            <SearchToggle value={query} onChange={setQuery} placeholder="Search party, reference, amount…" label="Search entries" />
+            {showDateRange && <ToolButton icon="print" label="Print" onClick={() => window.print()} />}
+            {showDateRange && <ToolButton icon="download" label="Export (CSV)" onClick={exportCsv} />}
+          </div>
         </div>
       )}
 

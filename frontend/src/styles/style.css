@@ -1245,3 +1245,7 @@ box-shadow: 0 14px 32px rgba(20, 43, 37, .16);
 .tally-sheet-tabs { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tally-sheet-tabs button { width: auto; min-width: 0; padding: 7px 12px; border: 1.5px solid #cfd9e4; border-radius: 999px; background: #fff; color: #33475d; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .tally-sheet-tabs button.active { border-color: #1f9d6b; background: #eaf7f1; color: #17795a; }
+
+.upload-history-table tbody tr.history-date-selected td:first-child {
+  box-shadow: inset 3px 0 0 #2f8f78;
+}

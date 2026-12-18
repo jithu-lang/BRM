@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { CandidateBadge } from './MatchReview'
 import { tipProps } from '../../components/HoverTip'
 import { useProgressive } from '../../lib/progressive'
@@ -54,10 +54,10 @@ export function printTable(title, columns, rows) {
   window.setTimeout(() => frame.remove(), 1500)
 }
 
-export default function DeskTable({
+const DeskTable = forwardRef(function DeskTable({
   id, columns, rows, sort, onSort, rowKey, rowTip, rowTone, marks = {}, dim = false, paired = false,
-  onRowClick, focusKey, focusRequest, emptyText, loading,
-}) {
+  onRowClick, focusKey, focusRequest, onScroll, emptyText, loading,
+}, ref) {
   const [widths, setWidths] = useState(() => loadWidths(id))
   const wrap = useRef(null)
   useImperativeHandle(ref, () => wrap.current)
@@ -101,7 +101,7 @@ export default function DeskTable({
   const resetWidth = col => setWidths(prev => { const next = { ...prev }; delete next[col.key]; saveWidths(id, next); return next })
 
   return (
-    <div className={`desk-table-wrap ${dim ? 'has-focus' : ''}`} ref={wrap}>
+    <div className={`desk-table-wrap ${dim ? 'has-focus' : ''}`} ref={wrap} onScroll={onScroll}>
       <table className={`desk-table ${paired ? 'paired' : ''}`} style={{ minWidth: minTotal }}>
         <colgroup>{columns.map(c => <col key={c.key} style={colStyle(c)} />)}</colgroup>
         <thead>
@@ -153,4 +153,6 @@ export default function DeskTable({
       </table>
     </div>
   )
-}
+})
+
+export default DeskTable

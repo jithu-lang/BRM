@@ -202,7 +202,6 @@ function Shell() {
     stageEdit,
     counts,
     rangeActive,
-    rangeDates,
     selectedLocation,
     effectiveEdits,
     compareKey,
@@ -322,7 +321,6 @@ function Shell() {
                   <Icon name="chevron" size={16} className="pill-caret" />
                 </label>
               )}
-              {rangeActive && <span className="range-tag">{rangeDates.length} dates</span>}
             </div>
           )}
         </header>

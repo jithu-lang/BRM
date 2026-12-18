@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.modules.uploads.parsing.raw_sheets import drop_duplicate_sheets
+
 
 def clean(value):
     if pd.isna(value):
@@ -34,7 +36,8 @@ def parse_workbook(path: Path):
 
     results = []
 
-    for sheet_name, frame in workbook.items():
+    # The same sheet twice in one workbook: read it once (otherwise every voucher shows twice).
+    for sheet_name, frame in drop_duplicate_sheets(list(workbook.items())):
         header_index = None
 
         # Find the actual report header.

@@ -2,8 +2,10 @@ import React, { useContext, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { DateCtx } from '../app/DateContext'
 import { useOptionalReport } from '../app/ReportProvider'
 import { formatDay } from '../lib/dates'
-import Icon from './Icons'
+import { ToolButton } from './Icons'
+import SearchToggle from './SearchToggle'
 import { useProgressive } from '../lib/progressive'
+import { comparisonRowProps, moduleRecordKey, useRecordJump, useRecordNavigation } from '../modules/matching/RecordNavigation'
 
 // Shown first when several report dates are viewed together.
 const REPORT_DATE_COLUMN = {
@@ -72,7 +74,6 @@ export default function DataTable({
     }
     return out
   }, [rows, columns, query, columnFilters, texts, sort])
-  const page = useProgressive(visibleRows)
 
   const comparison = useRecordNavigation()
   const tableWrap = useRef(null)
@@ -81,6 +82,7 @@ export default function DataTable({
   const targetRow = target && rows.find(row => keyOf(row) === target.key)
   const displayedRows = targetRow && !visibleRows.includes(targetRow) ? [targetRow, ...visibleRows] : visibleRows
   useRecordJump(tableWrap, target, Boolean(targetRow))
+  const page = useProgressive(displayedRows, 150, targetRow ? displayedRows.indexOf(targetRow) : -1)
 
   // Tell the parent which rows are currently shown (after search / column filters).
   useEffect(() => { reportVisible.current?.(visibleRows) }, [visibleRows])
@@ -107,18 +109,13 @@ export default function DataTable({
     <>
       <div className={`register-toolbar ${comparisonToolbar ? 'comparison-toolbar' : ''}`}>
         {toolbarLeading}
-        {comparisonToolbar ? (
-          <label className="register-search-combo">
-            <Icon name="search" size={16} />
-            <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
-          </label>
-        ) : (
-          <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
-        )}
-        <span className="row-count">{countLabel ? countLabel(visibleRows, rows) : `Showing ${visibleRows.length.toLocaleString('en-IN')} of ${rows.length.toLocaleString('en-IN')}`}</span>
         {actions}
-        <button className="outline" onClick={() => window.print()}>Print</button>
-        <button className="outline blue" onClick={exportCsv}>{comparisonToolbar ? 'Export' : 'Export (CSV)'}</button>
+        {searching && <span className="row-count search-count push-right">{countLabel ? countLabel(visibleRows, rows) : `${visibleRows.length.toLocaleString('en-IN')} ${visibleRows.length === 1 ? 'result' : 'results'}`}</span>}
+        <span className="tool-icons">
+          <SearchToggle value={search} onChange={setSearch} placeholder={placeholder || 'Search…'} inputClassName="register-search" />
+          <ToolButton icon="print" label="Print" onClick={() => window.print()} />
+          <ToolButton icon="download" label="Export (CSV)" onClick={exportCsv} />
+        </span>
       </div>
       <div className="table-wrap" ref={tableWrap}>
         <table className={`bill-table ${tableClassName}`.trim()} style={minWidth ? { minWidth } : undefined}>
@@ -140,15 +137,15 @@ export default function DataTable({
           </thead>
           <tbody>
             {page.shown.map((row, idx) => (
-              <tr key={idx} className={[row?._pendingEdit && 'row-pending', rowTone(row) && `row-${rowTone(row)}`].filter(Boolean).join(' ') || undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
+              <tr key={idx} {...(comparison ? comparisonRowProps(comparison, keyOf(row), row.report_date || reportDate) : {})} className={[row?._pendingEdit && 'row-pending', rowTone(row) && `row-${rowTone(row)}`].filter(Boolean).join(' ') || undefined}>{columns.map(c => <td key={c.key} className={c.center ? 'center' : undefined}>{c.render ? c.render(row) : c.text(row)}</td>)}</tr>
             ))}
             {page.hidden > 0 && (
               <tr className="more-row" ref={page.sentinel}><td colSpan={columns.length}>
-                Showing {(visibleRows.length - page.hidden).toLocaleString('en-IN')} of {visibleRows.length.toLocaleString('en-IN')} rows · scroll for more
+                Showing {(displayedRows.length - page.hidden).toLocaleString('en-IN')} of {displayedRows.length.toLocaleString('en-IN')} rows · scroll for more
                 <button type="button" className="link-btn" onClick={page.showAll}>Show all</button>
               </td></tr>
             )}
-            {!visibleRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
+            {!displayedRows.length && <tr><td className="empty" colSpan={columns.length}>{emptyText || 'No rows match the current filters.'}</td></tr>}
           </tbody>
         </table>
       </div>
