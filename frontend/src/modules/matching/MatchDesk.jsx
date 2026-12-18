@@ -171,6 +171,42 @@ function ScoreRing({ score }) {
   )
 }
 
+// Excess / Shortage: an open entry and an open line that share the reference (transaction id /
+// cheque number, by the same strict rules as everywhere) but not the amount; each line goes with
+// its closest entry.
+function findExcessShortage(openBank, openBooksAll) {
+  const digits = text => String(text || '').replace(/\D/g, '')
+  const byLast4 = new Map()
+  openBank.forEach(line => {
+    const text = digits(`${line.remarks} ${line.chq}`)
+    for (let i = 0; i + 4 <= text.length; i += 1) {
+      const k = text.slice(i, i + 4)
+      if (!byLast4.has(k)) byLast4.set(k, new Set())
+      byLast4.get(k).add(line)
+    }
+  })
+  const found = []
+  openBooksAll.forEach(book => {
+    const ref = digits(book.reference)
+    if (ref.length < 4) return
+    // the same strict reference rules as everywhere (scoring.compare); this only narrows the lines
+    const near = new Set([...(byLast4.get(ref.slice(0, 4)) || []), ...(byLast4.get(ref.slice(-4)) || [])])
+    near.forEach(line => {
+      const c = compare(book, line)
+      const sameRef = ['full', 'exact', 'cheque', 'last4'].includes(c.reference?.level)
+      const diff = c.amount?.diff
+      if (sameRef && ['close', 'different'].includes(c.amount?.level) && diff !== null && Math.abs(diff) >= 0.01) found.push({ book, line, diff, score: c.score })
+    })
+  })
+  found.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff) || b.score - a.score)
+  const usedBook = new Set()
+  const usedLine = new Set()
+  return found.filter(p => {
+    if (usedBook.has(p.book.key) || usedLine.has(p.line.key)) return false
+    usedBook.add(p.book.key); usedLine.add(p.line.key); return true
+  }).sort((a, b) => String(a.line.isoDate).localeCompare(String(b.line.isoDate)) || a.line.amount - b.line.amount)
+}
+
 // ---- The desk -----------------------------------------------------------------------------------
 const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
@@ -194,7 +230,14 @@ export default function MatchDesk() {
   const [bookSource, setBookSource] = useSessionState('brm-desk-book-source', 'all')
   const [bankQuery, setBankQuery] = useSessionState('brm-desk-bank-query', '')
   const [bookQuery, setBookQuery] = useSessionState('brm-desk-book-query', '')
-  const bank = useBankLines(bankSource, effBankDays)
+  // Every bank tab shows its count, so all four sources are read for the dates.
+  const bankAll = {
+    bank_statement: useBankLines('bank_statement', effBankDays),
+    tmb: useBankLines('tmb', effBankDays),
+    hdfc: useBankLines('hdfc', effBankDays),
+    same_remarks: useBankLines('same_remarks', effBankDays),
+  }
+  const bank = bankAll[bankSource] || bankAll.bank_statement
   const books = useBookSplit(unionDays)
 
   const inBookDays = useCallback(item => bookDays.includes(item.reportDate) || bookDays.includes(isoOf(item.date)), [bookDays])
@@ -238,39 +281,7 @@ export default function MatchDesk() {
 
   // ---- Excess / Shortage face: an open entry and an open line that share the reference
   // (transaction id / cheque number) but not the amount. Each line goes with its closest entry.
-  const esAll = useMemo(() => {
-    if (!esMode) return []
-    const digits = text => String(text || '').replace(/\D/g, '')
-    const byLast4 = new Map()
-    openBank.forEach(line => {
-      const text = digits(`${line.remarks} ${line.chq}`)
-      for (let i = 0; i + 4 <= text.length; i += 1) {
-        const k = text.slice(i, i + 4)
-        if (!byLast4.has(k)) byLast4.set(k, new Set())
-        byLast4.get(k).add(line)
-      }
-    })
-    const found = []
-    openBooksAll.forEach(book => {
-      const ref = digits(book.reference)
-      if (ref.length < 4) return
-      // the same strict reference rules as everywhere (scoring.compare); this only narrows the lines
-      const near = new Set([...(byLast4.get(ref.slice(0, 4)) || []), ...(byLast4.get(ref.slice(-4)) || [])])
-      near.forEach(line => {
-        const c = compare(book, line)
-        const sameRef = ['full', 'exact', 'cheque', 'last4'].includes(c.reference?.level)
-        const diff = c.amount?.diff
-        if (sameRef && ['close', 'different'].includes(c.amount?.level) && diff !== null && Math.abs(diff) >= 0.01) found.push({ book, line, diff, score: c.score })
-      })
-    })
-    found.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff) || b.score - a.score)
-    const usedBook = new Set()
-    const usedLine = new Set()
-    return found.filter(p => {
-      if (usedBook.has(p.book.key) || usedLine.has(p.line.key)) return false
-      usedBook.add(p.book.key); usedLine.add(p.line.key); return true
-    }).sort((a, b) => String(a.line.isoDate).localeCompare(String(b.line.isoDate)) || a.line.amount - b.line.amount)
-  }, [esMode, openBank, openBooksAll])
+  const esAll = useMemo(() => (esMode ? findExcessShortage(openBank, openBooksAll) : []), [esMode, openBank, openBooksAll])
   const esPairs = useMemo(() => esAll.filter(p => bySource(p.book)), [esAll, bookSource])
 
   // ---- Matched face: pairs (book entry, bank line) of the selected bank source
@@ -478,17 +489,46 @@ export default function MatchDesk() {
     document.body.classList.add('col-resizing')
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up)
   }
+  // Bank tab counts: lines of each statement on this face (open / matched / excess-shortage).
+  const bankCounts = useMemo(() => {
+    const every = new Map()
+    Object.values(bankAll).forEach(src => src.lines.forEach(l => every.set(l.key, l)))
+    const taken = new Set(bankKeys)
+    books.matched.forEach(({ link }) => {
+      if (!link || link.id == null) return
+      taken.add(`${link.source}:${link.id}`)
+      const alternatives = link.source === 'bank_statement' ? ['tmb', 'hdfc'] : link.source === 'tmb' || link.source === 'hdfc' ? ['bank_statement'] : []
+      alternatives.forEach(other => {
+        const line = every.get(`${other}:${link.id}`)
+        if (line && Math.abs((line.amount || 0) - (link.amount || 0)) < 0.01) taken.add(line.key)
+      })
+    })
+    const out = {}
+    Object.entries(bankAll).forEach(([key, src]) => {
+      const done = l => l.autoMatched || taken.has(l.key)
+      out[key] = matchedMode ? src.lines.filter(done).length
+        : esMode ? findExcessShortage(src.lines.filter(l => !done(l)), openBooksAll).length
+          : src.lines.filter(l => !done(l)).length
+    })
+    return out
+  }, [bankAll.bank_statement.lines, bankAll.tmb.lines, bankAll.hdfc.lines, bankAll.same_remarks.lines, bankKeys, books.matched, matchedMode, esMode, openBooksAll])
+
   const bookCounts = useMemo(() => {
     const list = matchedMode ? books.matched.filter(inBookDays).filter(onThisBank) : esMode ? esAll.map(p => p.book) : openBooksAll
     return list.reduce((n, i) => ({ ...n, [i.source]: (n[i.source] || 0) + 1, all: n.all + 1 }), { all: 0 })
   }, [matchedMode, esMode, esAll, books.matched, inBookDays, onThisBank, openBooksAll])
-  const bookSources = [{ key: 'all', label: 'All', count: bookCounts.all }, ...SOURCES.filter(s => bookCounts[s.key]).map(s => ({ key: s.key, label: s.short, count: bookCounts[s.key] }))]
+  // Every book file always has its tab (0 when nothing is uploaded), so the bar keeps its shape.
+  const bookSources = [{ key: 'all', label: 'All', count: bookCounts.all }, ...SOURCES.map(s => ({ key: s.key, label: s.short, count: bookCounts[s.key] || 0 }))]
   const face = matchedMode ? 'Matched' : esMode ? 'Excess / Shortage' : 'Mismatched'
   const faceKey = matchedMode ? 'matched' : esMode ? 'shortage' : 'mismatched'
 
   // Header, as in the Compare mock-up:
   //   [◇ All · Food · Receipt · Tally]      C⟳mpare      [Bank statement · TMB · HDFC · Same remarks 🏛]
-  //   ‹ dates › Today        🔍 🖶 ⇩   Mismatch · Match · Excess/Shortage   🔍 🖶 ⇩        ‹ dates › Today
+  //   ‹ dates › Today              🔍   Mismatch · Match · Excess/Shortage   🔍              ‹ dates › Today
+  // Header (like the other modules):
+  //   [◇ All 466 · Food · Receipt · …]   Mismatch · Match · Excess/Shortage   [Bank statement 210 · TMB · … 🏛]
+  //   ◇ 🔍 ·········· ‹ dates › Today ·········· 🖶 ⇩  |  🏛 🔍 ·········· ‹ dates › Today ·········· 🖶 ⇩
+  const count = n => (n ? <span>{n.toLocaleString('en-IN')}</span> : null) // blank, not 0, when nothing is there
   const sideParts = side => {
     const isBank = side === 'bank'
     const days = isBank ? effBankDays : bookDays
@@ -497,28 +537,23 @@ export default function MatchDesk() {
     const cols = isBank ? bCols : kCols
     const title = isBank ? `${face} bank lines` : `${face} book entries`
     const query = isBank ? bankQuery : bookQuery
-    const badge = <span className="cmp-badge" aria-hidden="true"><Icon name={isBank ? 'bank' : 'layers'} size={17} /></span>
     const tabs = isBank
-      ? BANK_SOURCES.map(s => <button key={s.key} type="button" className={bankSource === s.key ? 'active' : ''} aria-pressed={bankSource === s.key} onClick={() => setBankSource(s.key)}>{s.label}</button>)
-      : bookSources.map(s => <button key={s.key} type="button" className={bookSource === s.key ? 'active' : ''} aria-pressed={bookSource === s.key} onClick={() => setBookSource(s.key)}>{s.label}<span>{s.count.toLocaleString('en-IN')}</span></button>)
-    const date = <DateRangeButton singlePill splitToday calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
-    const tools = (
-      <span className="cmp-icons">
-        {query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
-        <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
-        <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
-        <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${faceKey}_${daysLabel(days)}.csv`)} />
-      </span>
-    )
+      ? BANK_SOURCES.map(s => <button key={s.key} type="button" className={bankSource === s.key ? 'active' : ''} aria-pressed={bankSource === s.key} onClick={() => setBankSource(s.key)}>{s.label}{count(bankCounts[s.key])}</button>)
+      : bookSources.map(s => <button key={s.key} type="button" className={bookSource === s.key ? 'active' : ''} aria-pressed={bookSource === s.key} onClick={() => setBookSource(s.key)}>{s.label}{count(s.count)}</button>)
     return {
-      tabs: (
-        <div className={`cmp-tabs cmp-${side}`} role="group" aria-label={isBank ? 'Bank statement to show' : 'Book entries to show'}>
-          {!isBank && badge}{tabs}{isBank && badge}
-        </div>
-      ),
-      controls: (
-        <div className={`cmp-controls desk-tools cmp-${side}`}>
-          {isBank ? <>{tools}<span className="cmp-gap" />{date}</> : <>{date}<span className="cmp-gap" />{tools}</>}
+      tabs: <div className={`cmp-tabs cmp-${side}`} role="group" aria-label={isBank ? 'Bank statement to show' : 'Book entries to show'}>{tabs}</div>,
+      bar: (
+        <div className={`cmp-tablebar desk-tools cmp-${side}`}>
+          <span className="cmp-tb-left">
+            <span className="cmp-tb-name" data-tip={isBank ? 'Bank statement' : 'Books'}><Icon name={isBank ? 'bank' : 'layers'} size={18} /></span>
+            <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+            {query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
+          </span>
+          <DateRangeButton singlePill splitToday calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
+          <span className="cmp-tb-right">
+            <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
+            <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${faceKey}_${daysLabel(days)}.csv`)} />
+          </span>
         </div>
       ),
     }
@@ -529,6 +564,7 @@ export default function MatchDesk() {
 
   const bankPanel = (
     <section key="bank" className={`compare-box desk-panel face-${faceKey}`} aria-label="Bank statement">
+      {bankBar.bar}
       {bank.error && <div className="notice warn slim">{bank.error}</div>}
       <DeskTable ref={bankTable} id={`bank-${faceKey}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
         rowKey={r => r.key} rowTone={() => (matchedMode ? 'ok' : esMode ? 'warn' : 'bad')} marks={marks.bank} dim={!paired && Boolean(sel)} paired={paired}
@@ -539,6 +575,7 @@ export default function MatchDesk() {
   )
   const bookPanel = (
     <section key="books" className={`compare-box desk-panel face-${faceKey}`} aria-label={`${face} book entries`}>
+      {booksBar.bar}
       <DeskTable ref={bookTable} id={`books-${faceKey}`} columns={kCols} rows={bookShown} {...sortFor('books')}
         rowKey={r => r.key} rowTone={r => (r.reversed ? 'reversed' : esMode ? 'warn' : r.tone)} marks={marks.books} dim={!paired && Boolean(sel)} paired={paired}
         onRowClick={click('books')} focusKey={focus.books} onScroll={syncFrom('books')} loading={books.loading}
@@ -546,21 +583,18 @@ export default function MatchDesk() {
         emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every book entry of these dates is matched.'} />
     </section>
   )
-  const columnsStyle = { gridTemplateColumns: `minmax(0, ${split}fr) 14px minmax(0, ${100 - split}fr)` }
+  const columnsStyle = { gridTemplateColumns: `minmax(0, ${split}fr) 28px minmax(0, ${100 - split}fr)` }
 
   return (
     <div className={`match-desk face-${faceKey} ${(!matchedMode && (sel || revSel)) || activePair ? 'has-dock' : ''}`}>
       <div className="cmp-head">
-        <div className="cmp-row cmp-row-tabs">
+        <div className="cmp-tabrow" style={columnsStyle}>
           {booksBar.tabs}
-          <div className="cmp-wordmark" aria-label="Compare">C<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 0 0 5.6 7" /><path d="M5 3.5V7.5h4" /><path d="M4.5 14.5A8 8 0 0 0 18.4 17" /><path d="M19 20.5v-4h-4" /></svg>mpare</div>
+          <span aria-hidden="true" />
           {bankBar.tabs}
         </div>
-        <div className="cmp-row cmp-row-controls">
-          {booksBar.controls}
-          <div className="cmp-center"><FaceSwitch /><span className="cmp-hint">{hint}</span></div>
-          {bankBar.controls}
-        </div>
+        {/* Mismatch / Match / Excess-Shortage: centred, just above the tables */}
+        <div className="cmp-center"><FaceSwitch /><span className="cmp-hint">{hint}</span></div>
       </div>
 
       <div className="desk-grid" ref={gridRef} style={columnsStyle}>

@@ -1590,3 +1590,97 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 }
 .ui .cmp-head { align-items: stretch; }
 .ui .cmp-tabs > button.active { padding: 0 16px; }
+
+/* ── Logo with its full name in the top bar; Compare tabs never stretch one button across the bar ── */
+.ui .brand-text { display: grid; }
+.ui .topbar .brand-logo { width: 44px; height: 44px; }
+.ui .cmp-tabs > button { max-width: 220px; }
+.ui .cmp-tabs { justify-content: space-between; }
+.ui .cmp-tabs > button span.zero { opacity: .55; }
+.ui .cmp-tabs { overflow-x: auto; scrollbar-width: none; }
+.ui .cmp-tabs::-webkit-scrollbar { display: none; }
+.ui .cmp-tabs > button { flex: 1 0 auto; min-width: max-content; padding: 0 10px; gap: 6px; font-size: 14px; }
+.ui .cmp-tabs > button span { padding: 1px 7px; font-size: 11.5px; }
+.ui .cmp-tabs > button.active { padding: 0 14px; }
+.ui .cmp-row-tabs { grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 1fr); }
+@media (max-width: 1650px) {
+  .ui .cmp-row-tabs { column-gap: 18px; }
+  .ui .cmp-wordmark { font-size: 30px; }
+  .ui .cmp-tabs > button { padding: 0 8px; font-size: 13.5px; }
+}
+@media (max-width: 1650px) {
+  .ui .cmp-row-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; column-gap: 18px; }
+  .ui .cmp-row-tabs .cmp-wordmark { grid-column: 1 / -1; grid-row: 1; justify-self: center; font-size: 30px; }
+  .ui .cmp-row-controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 14px; }
+  .ui .cmp-row-controls .cmp-center { grid-column: auto; grid-row: auto; }
+  .ui .cmp-center .face-switch button { padding: 0 14px; font-size: 14px; }
+  .ui .cmp-head .table-date-main button { font-size: 14px; }
+  .ui .cmp-head .desk-tools .table-date-pill.split-today .table-date-today { padding: 0 12px; font-size: 14px; }
+}
+@media (max-width: 1250px) {
+  .ui .cmp-row-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; }
+  .ui .cmp-row-controls .cmp-center { grid-column: 1 / -1; grid-row: 1; }
+}
+@media (max-width: 1650px) {
+  .ui .cmp-row-tabs { grid-template-columns: auto auto; }
+}
+@media (max-width: 1400px) {
+  .ui .cmp-tabs { gap: 0; padding: 4px; }
+  .ui .cmp-tabs > button { padding: 0 7px; gap: 4px; font-size: 13px; }
+  .ui .cmp-tabs > button.active { padding: 0 10px; }
+  .ui .cmp-badge { width: 32px; height: 32px; }
+}
+
+/* ══ Compare, laid out like the other modules (title in the top bar) ═══════════════════════════ */
+.ui .cmp-head { gap: 14px; margin-bottom: 4px; }
+.ui .cmp-row-tabs, .ui .cmp-row-tabs:is(*) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 18px; }
+.ui .cmp-row-tabs .cmp-center { grid-column: auto; grid-row: auto; gap: 4px; }
+.ui .cmp-row-tabs .cmp-hint { font-size: 12px; }
+.ui .cmp-tabs { padding: 4px; gap: 2px; }
+.ui .cmp-tabs > button { height: 34px; font-size: 13.5px; max-width: none; }
+.ui .cmp-tabs > button.active { background: var(--ink); color: #fff; }
+.ui .cmp-tabs > button span { padding: 1px 7px; background: #eef0ec; color: var(--ink-2); font-size: 11.5px; }
+.ui .cmp-tabs > button.active span { background: rgba(255, 255, 255, .18); color: #fff; }
+/* each table's bar: icon + search on the left, its dates in the middle, print / export on the right */
+.ui .cmp-tablebars { display: grid; align-items: center; }
+.ui .cmp-tablebar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 0 8px; min-width: 0; }
+.ui .cmp-tb-left { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.ui .cmp-tb-right { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.ui .cmp-tb-name { display: inline-grid; place-items: center; width: 34px; height: 34px; color: var(--ink); }
+.ui .cmp-tablebar .tool-icon-btn { width: 34px; min-width: 34px; height: 34px; background: transparent; box-shadow: none; border: 0; color: #5f6368; }
+.ui .cmp-tablebar .tool-icon-btn:hover:not(:disabled) { background: rgba(60, 64, 67, .08); }
+.ui .cmp-tablebar .search-toggle { height: 34px; width: 190px; flex-basis: 190px; }
+.ui .cmp-tablebar .table-date-pill.split-today { gap: 8px; }
+.ui .cmp-tablebar .table-date-main { height: 34px; padding: 0 8px; }
+.ui .cmp-tablebar .table-date-main button { height: 30px; font-size: 13.5px; }
+.ui .cmp-head .cmp-tablebar .table-date-pill.split-today .table-date-today { height: 34px; padding: 0 12px; font-size: 13px; }
+.ui .match-desk .desk-grid { height: calc(100vh - 200px); }
+@media (max-width: 1650px) {
+  .ui .cmp-row-tabs, .ui .cmp-row-tabs:is(*) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 10px; }
+  .ui .cmp-row-tabs .cmp-center { grid-column: 1 / -1; grid-row: 1; }
+  .ui .cmp-tablebar .search-toggle { width: 150px; flex-basis: 150px; }
+}
+
+/* ── Compare: each table is its own card (its bar inside), a clear gap between the two,
+      and the Mismatch / Match / Excess-Shortage switch centred just above them ── */
+.ui .cmp-head { gap: 10px; }
+.ui .cmp-tabrow { display: grid; align-items: center; }
+.ui .cmp-head > .cmp-center { align-self: center; gap: 4px; margin-bottom: 2px; }
+.ui .match-desk .desk-panel { padding: 10px 14px 14px; gap: 8px; border-radius: 26px; box-shadow: 0 0 0 1px rgba(17, 21, 19, .07), 0 8px 24px -14px rgba(20, 40, 30, .35); }
+.ui .match-desk .desk-panel .cmp-tablebar { padding: 0 2px 6px; border-bottom: 1px solid rgba(17, 21, 19, .08); }
+.ui .match-desk .cmp-divider { display: flex; justify-content: center; }
+.ui .match-desk .cmp-divider > span { width: 2px; height: 46%; margin: auto 0; border-radius: 2px; background: rgba(17, 21, 19, .16); }
+.ui .match-desk .cmp-divider:hover > span { background: rgba(17, 21, 19, .35); }
+.ui .match-desk .desk-grid { height: calc(100vh - 215px); }
+@media (max-width: 1650px) {
+  .ui .cmp-tabrow { grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) !important; }
+}
+/* the date inside each table's bar (moved out of .cmp-head) keeps the mock-up look */
+.ui .cmp-tablebar .table-date-pill.split-today { height: auto; padding: 0; gap: 8px; background: transparent; box-shadow: none; }
+.ui .cmp-tablebar .table-date-main { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px; border-radius: 999px; background: var(--white); box-shadow: 0 0 0 1px rgba(17, 21, 19, .1); }
+.ui .cmp-tablebar .table-date-main button { height: 30px; background: transparent; color: #17453a; font-size: 13.5px; font-weight: 700; box-shadow: none; }
+.ui .cmp-tablebar .table-date-main .table-date-step { width: 20px; font-size: 17px; color: #17453a; }
+.ui .cmp-tablebar .table-date-main .table-date-current svg { display: none; }
+.ui .cmp-tablebar .table-date-main .table-date-current { padding: 0 4px; }
+.ui .cmp-tablebar .table-date-pill.split-today .table-date-today { height: 34px; padding: 0 12px; border-radius: 999px; background: #eceee9; color: var(--muted); font-size: 13px; font-weight: 600; }
+.ui .cmp-tablebar .table-date-pill.split-today .table-date-today:not(:disabled):hover { background: #e2e5df; color: var(--ink); }

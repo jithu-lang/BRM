@@ -198,8 +198,7 @@ function Shell() {
         </button>
         {/* Page title and its date: in the top bar, so the page itself starts with its content. */}
         <div className="topbar-center">
-          {/* Compare needs no title: its Books ⇄ Bank bar says what it is */}
-          {view !== 'compare' && <h1 className="topbar-title">{BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>}
+          <h1 className="topbar-title">{BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
           {!adminView && view !== 'compare' && <div className="topbar-date"><DateRangeButton singlePill /></div>}
         </div>
         <div className="top-actions">
