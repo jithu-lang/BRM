@@ -1,0 +1,59 @@
+.dd {
+  --d-brand: var(--brand, #0f5b4a);
+  --d-ink: var(--ink, #1d2b27);
+  --d-muted: var(--muted, #5f6b66);
+  --d-line: var(--line, #e6e2d8);
+  --d-tint: var(--tint, #dcefe6);
+  --d-sun-bg: #fdf0cf;
+  --d-sun-ink: #9a6208;
+  --d-lime: var(--lime, #e2f45a);
+  width: 100%;
+  max-width: 420px;
+  padding: 14px 12px;
+  border: 1px solid var(--d-line);
+  border-radius: 22px;
+  background: var(--white, #fff);
+  color: var(--d-ink);
+  box-shadow: 0 18px 50px rgba(18, 40, 34, .16);
+}
+.dd * { box-sizing: border-box; }
+.dd button { min-width: 0; font-family: inherit; }
+.dd-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.dd-arrow { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: #f1f0e9; color: var(--d-ink); font-size: 20px; line-height: 1; cursor: pointer; }
+.dd-arrow:hover, .dd-today:hover { background: var(--d-tint); }
+.dd-date-selectors { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: center; gap: 6px; }
+.dd-year-input { width: 72px; height: 34px; padding: 0 8px; border: 1px solid var(--d-line); border-radius: 10px; background: var(--white, #fff); color: var(--d-ink); font: inherit; font-size: 13px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.dd-year-input:focus { outline: 2px solid var(--d-brand); outline-offset: 1px; }
+.dd-today { padding: 6px 12px; border: 0; border-radius: 999px; background: #f1f0e9; color: var(--d-ink); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.dd-dial { display: flex; overflow-x: auto; overflow-y: hidden; border-radius: 16px; background: #f6f5f1; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-x; outline: none; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.dd-dial::-webkit-scrollbar { display: none; }
+.dd-dial.grab { cursor: grabbing; }
+.dd-dial:focus-visible { box-shadow: 0 0 0 3px var(--accent, #e8a53a); }
+.dd-cell { position: relative; display: grid; flex: 0 0 calc(100% / 7); justify-items: center; align-content: start; gap: 3px; padding: 8px 0 6px; border: 0; background: transparent; color: var(--d-ink); cursor: pointer; scroll-snap-align: start; }
+.dd-l { color: var(--d-muted); font-size: 12px; font-weight: 600; }
+.dd-n { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; transition: background .15s, color .15s; }
+.dd-m { height: 11px; color: var(--d-brand); font-size: 10px; font-weight: 800; letter-spacing: .05em; line-height: 11px; text-transform: uppercase; }
+.dd-cell:hover .dd-n { background: rgba(15, 91, 74, .09); }
+.dd-cell.sun { background: var(--d-sun-bg); }
+.dd-cell.sun .dd-l, .dd-cell.sun .dd-n { color: var(--d-sun-ink); }
+.dd-cell.today .dd-n { box-shadow: inset 0 0 0 2px var(--d-brand); }
+.dd-cell.mid { background: var(--d-tint); }
+.dd-cell.mid.sun { background: linear-gradient(var(--d-tint), var(--d-sun-bg)); }
+.dd-cell.edge .dd-n { background: var(--d-brand); color: #fff; box-shadow: none; }
+.dd-cell.edge .dd-l { color: var(--d-brand); }
+.dd-cell.edge:not(.sun) { background: var(--d-tint); }
+.dd-hint { margin: 8px 2px 0; color: var(--d-muted); font-size: 12px; text-align: center; }
+.dd-foot { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--d-line); }
+.dd-sum { color: var(--d-ink); font-size: 13.5px; }
+.dd-sum b { color: var(--d-brand); font-weight: 700; }
+.dd-sum span { color: var(--d-muted); }
+.dd-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.dd-reset, .dd-apply { padding: 9px 20px; border-radius: 999px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.dd-reset { border: 1px solid var(--d-line); background: var(--white, #fff); color: var(--d-ink); }
+.dd-apply { padding-inline: 22px; border: 0; background: var(--d-lime); color: var(--lime-ink, #1d3a2a); }
+.dd-apply:hover { filter: brightness(.96); }
+.dd button:focus-visible { outline: 3px solid var(--accent, #e8a53a); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .dd-dial { scroll-behavior: auto; }
+  .dd-n { transition: none; }
+}
