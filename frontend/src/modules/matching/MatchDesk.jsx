@@ -3,7 +3,7 @@ import { useReport } from '../../app/ReportProvider'
 import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/client'
 import { useAuth } from '../../auth/AuthProvider'
 import { DateRangeButton } from '../../components/GlobalBar'
-import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
+import { EntryEditButton, editTargetOf, pendingKeyOf } from '../../components/EditEntryDialog'
 import Icon from '../../components/Icons'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
@@ -40,21 +40,22 @@ function useSearchSort(rows, columns, query) {
 }
 
 // ---- Columns: only what is needed to match / correct -------------------------------------------
-function bankColumns(matchedMode) {
+function bankColumns(matchedMode, actions) {
   return [
     { key: 'date', label: 'Date', pct: matchedMode ? 19 : 15, min: matchedMode ? 124 : 92, text: r => niceDate(r.date), sort: r => r.isoDate },
-    { key: 'remarks', label: 'Remarks', min: 150, text: r => [r.remarks, r.sameRemarks && 'same remarks'].filter(Boolean).join(' '),
+    { key: 'remarks', label: 'Remarks', min: 150, text: r => [r._pendingBank?.remarks ?? r.remarks, r.sameRemarks && 'same remarks'].filter(Boolean).join(' '),
       render: r => (r.sameRemarks
-        ? <span className="dt-party"><span className="dt-clamp">{r.remarks || '—'}</span><small><span className="src-tag src-same">{r.sameRemarks.index} of {r.sameRemarks.count}</span>same remarks · {String(r.source === 'bank_statement' ? 'Bank' : r.source).toUpperCase()}</small></span>
-        : <span className="dt-clamp">{r.remarks || '—'}</span>) },
-    { key: 'chq', label: 'Chq No', pct: 13, min: 74, text: r => r.chq, render: r => r.chq || <span className="none">—</span> },
+        ? <span className="dt-party"><span className="dt-clamp">{(r._pendingBank?.remarks ?? r.remarks) || '—'}</span><small><span className="src-tag src-same">{r.sameRemarks.index} of {r.sameRemarks.count}</span>same remarks · {String(r.source === 'bank_statement' ? 'Bank' : r.source).toUpperCase()}</small></span>
+        : <span className="dt-clamp">{(r._pendingBank?.remarks ?? r.remarks) || '—'}</span>) },
+    { key: 'chq', label: 'Chq No', pct: 13, min: 74, text: r => r._pendingBank?.chq_no ?? r.chq, render: r => (r._pendingBank?.chq_no ?? r.chq) || <span className="none">—</span> },
     ...(matchedMode
       ? [{ key: 'amount', label: 'Amount', pct: 16, min: 96, num: true, text: r => formatPlain(r.amount), sort: r => r.amount,
           render: r => <span className={`amt-cell ${r.side}`}><b>{formatPlain(r.amount)}</b><small>{r.side === 'credit' ? 'Cr' : 'Dr'}</small></span> }]
       : [
           { key: 'debit', label: 'Debit', pct: 14, min: 84, num: true, text: r => (r.debit ? formatPlain(r.debit) : ''), sort: r => r.debit, render: r => (r.debit ? formatPlain(r.debit) : <span className="none">—</span>) },
           { key: 'credit', label: 'Credit', pct: 14, min: 84, num: true, text: r => (r.credit ? formatPlain(r.credit) : ''), sort: r => r.credit, render: r => (r.credit ? <b>{formatPlain(r.credit)}</b> : <span className="none">—</span>) },
-        ]),
+    ]),
+    ...(actions ? [{ key: 'act', label: '', srLabel: 'Edit bank entry', pct: 8, min: 48, render: actions }] : []),
   ]
 }
 
@@ -71,21 +72,22 @@ function bookColumns(matchedMode, actions) {
 
 // ---- Dock: the pair being looked at -------------------------------------------------------------
 const CHECK = {
-  amount: { same: ['ok', 'Same amount'], close: ['warn', 'Amount within 1%'], near: ['warn', 'Amount within 5%'], side: ['warn', 'Amount on the other side'], none: ['bad', 'Different amount'] },
-  reference: { same: ['ok', 'Reference found'], last4: ['ok', 'Last 4 digits match'], part: ['warn', 'Reference partly found'], none: ['bad', 'Reference not in the bank line'], missing: ['muted', 'No reference on the entry'] },
+  amount: { same: ['ok', 'Exact amount (+40)'], close: ['warn', 'Amount within 1% (+22)'], side: ['bad', 'Amount is on the wrong side (+0)'], none: ['bad', 'Different amount (+0)'] },
+  reference: { full: ['ok', 'Full UPI ID found (+40)'], same: ['ok', 'Reference found (+35)'], cheque: ['ok', 'Cheque number found (+35)'], last4: ['ok', 'Transfer last four digits match (+35)'], different: ['bad', 'References differ (−10)'], missing: ['muted', 'No usable reference (+0)'] },
 }
 
 function Checks({ c }) {
   const [aTone, aText] = CHECK.amount[c.amount.level]
   const [rTone, rText] = CHECK.reference[c.reference]
-  const dTone = c.days === null ? 'muted' : c.days <= 3 ? 'ok' : c.days <= 7 ? 'warn' : 'bad'
-  const dText = c.days === null ? 'No date to compare' : c.days === 0 ? 'Same day' : `${c.days} ${c.days === 1 ? 'day' : 'days'} apart`
+  const dTone = c.datePoints === 10 ? 'ok' : c.datePoints > 0 ? 'warn' : 'muted'
+  const dText = c.days === null ? 'No date to compare (+0)' : c.days === 0 ? 'Same day (+10)' : `${c.days} ${c.days === 1 ? 'day' : 'days'} apart (+${c.datePoints})`
   return (
     <ul className="md-checks">
       <li className={aTone}>{aText}{c.amount.level !== 'same' && c.amount.diff ? <small> · Δ {formatAmount(Math.abs(c.amount.diff))}</small> : null}</li>
       <li className={rTone}>{rText}</li>
       <li className={dTone}>{dText}</li>
-      {c.party && <li className="ok">Party name in remarks</li>}
+      {c.paymentMode?.book && c.paymentMode?.bank && <li className={c.paymentMode.same ? 'ok' : 'muted'}>{c.paymentMode.same ? 'Payment mode agrees (+5)' : 'Payment modes differ (+0)'}</li>}
+      {c.party > 0 && <li className="ok">Party name words match (+{c.party})</li>}
     </ul>
   )
 }
@@ -108,7 +110,7 @@ function BookEditor({ book, draft, onChange }) {
   const set = field => e => onChange(prev => ({ ...prev, [field]: e.target.value }))
   return (
     <div className="md-card md-editor">
-      <span className="md-kicker"><span className={`src-tag src-${book.source}`}>{sourceOf(book.source).short}</span>New entry · the original stays, marked reversed</span>
+      <span className="md-kicker"><span className={`src-tag src-${book.source}`}>{sourceOf(book.source).short}</span>Edit entry</span>
       <div className="md-fields">
         <label>Date<input type="date" value={draft.date} onChange={set('date')} /></label>
         <label>Amount<input type="number" step="0.01" min="0" value={draft.amount} onChange={set('amount')} /></label>
@@ -118,6 +120,38 @@ function BookEditor({ book, draft, onChange }) {
       <span className="md-sub">Was: {[niceDate(book.date), book.reference && `Ref ${book.reference}`, formatAmount(book.amount)].filter(Boolean).join(' · ')}</span>
     </div>
   )
+}
+
+const BANK_EDIT_FIELDS = [
+  ['remarks', 'Remarks'], ['chq_no', 'Cheque number'], ['py_no', 'PY number'], ['particulars', 'Particulars'],
+]
+
+function BankEditor({ line, draft, onChange }) {
+  const set = field => e => onChange(prev => ({ ...prev, [field]: e.target.value }))
+  return (
+    <div className="md-card md-editor md-bank-editor">
+      <span className="md-kicker"><span className="src-tag src-bank">Bank</span>Edit bank entry</span>
+      <div className="md-fields">
+        <label>Date<input value={niceDate(line.date)} readOnly /></label>
+        <label>Amount<input value={formatAmount(line.amount)} readOnly /></label>
+        {BANK_EDIT_FIELDS.map(([field, label]) => (
+          <label key={field} className={field === 'particulars' ? 'wide' : ''}>{label}
+            <input value={draft[field]} onChange={set(field)} aria-label={label} />
+          </label>
+        ))}
+      </div>
+      <span className="md-sub">Date and amount are locked. Changes are staged for review.</span>
+    </div>
+  )
+}
+
+function sourceField(row, names) {
+  const raw = row?.values && typeof row.values === 'object' ? row.values
+    : row?.raw_json && typeof row.raw_json === 'object' ? row.raw_json : row || {}
+  const normalized = name => String(name).toLowerCase().replace(/[^a-z0-9]/g, '')
+  const wanted = new Set(names.map(normalized))
+  const hit = Object.entries(raw).find(([key]) => wanted.has(normalized(key)))
+  return hit?.[1] == null ? '' : String(hit[1])
 }
 
 // Same Remarks review of a line matched on the desk (mapped to the book entry it settled).
@@ -161,7 +195,7 @@ const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 export default function MatchDesk() {
   const { can } = useAuth()
-  const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow } = useReport()
+  const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow, uploadedFiles, effectiveEdits, stageEdit } = useReport()
   const { mode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
   const matchedMode = mode === 'matched'
 
@@ -252,10 +286,19 @@ export default function MatchDesk() {
   const [note, setNote] = useState('')
   const [revSel, setRevSel] = useState(null) // a reversed original (journal) being looked at
   const [draft, setDraft] = useState(null)   // { key, date, party, ref, amount }: the book entry being corrected
-  useEffect(() => { setSel(null); setPin(null); setCandIndex(0); setError(''); setRevSel(null); setDraft(null) }, [mode, bankSource, bookSource, bankDays, bookDays])
+  const [bankDraft, setBankDraft] = useState(null)
+  useEffect(() => { setSel(null); setPin(null); setCandIndex(0); setError(''); setRevSel(null); setDraft(null); setBankDraft(null) }, [mode, bankSource, bookSource, bankDays, bookDays])
 
   // rows as shown in each table
-  const bankRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.line, key: `p${i}|${p.line.key}`, pairIndex: i, pair: p })) : openBank
+  const rawBankRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.line, key: `p${i}|${p.line.key}`, pairIndex: i, pair: p })) : openBank
+  const bankRowsBase = rawBankRowsBase.map(r => {
+    const role = r.role || (r.source === 'tmb' ? 'tmb_bank_statement' : r.source === 'hdfc' ? 'hdfc_bank_statement'
+      : uploadedFiles?.bank_statement?.source_role || 'bank_statement')
+    const editTarget = { target: role, role, row_id: r.id, field: 'chq_no', initialValue: r.chq || '' }
+    const pending = Object.fromEntries(BANK_EDIT_FIELDS.map(([field]) => [field, effectiveEdits?.get(pendingKeyOf({ target: role, row_id: r.id, field }))?.after]))
+    const decorated = decorateRow ? decorateRow({ ...r, _editTarget: editTarget }) : r
+    return { ...decorated, _pendingBank: pending }
+  })
   const bookRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.book, key: `p${i}|${p.book.key}`, pairIndex: i, pair: p })) : [...openBooks, ...reversedBooks]
 
   const actions = r => (r.tally
@@ -263,7 +306,31 @@ export default function MatchDesk() {
     : can.edit && editTargetOf(r.row)
       ? <EntryEditButton label={`Correct ${r.party || 'entry'}`} onClick={e => { e.stopPropagation(); setEditing(decorateRow ? decorateRow(r.row) : r.row) }} />
       : null)
-  const bCols = useMemo(() => bankColumns(matchedMode), [matchedMode])
+  const makeBankDraft = bankLine => {
+    if (!bankLine || bankLine.id == null || bankLine.stub) return null
+    const role = bankLine.role || (bankLine.source === 'tmb' ? 'tmb_bank_statement' : bankLine.source === 'hdfc' ? 'hdfc_bank_statement'
+      : uploadedFiles?.bank_statement?.source_role || 'bank_statement')
+    const raw = bankLine.row
+    const initial = Object.fromEntries(BANK_EDIT_FIELDS.map(([field]) => [field,
+      field === 'remarks' ? bankLine.remarks || sourceField(raw, ['remarks', 'narration'])
+        : field === 'chq_no' ? bankLine.chq || sourceField(raw, ['chq_no', 'chq no', 'cheque_no', 'cheque no'])
+          : sourceField(raw, [field, field.replace('_', ' ')])]))
+    BANK_EDIT_FIELDS.forEach(([field]) => { initial[field] = effectiveEdits?.get(pendingKeyOf({ target: role, row_id: bankLine.id, field }))?.after ?? initial[field] })
+    return { key: bankLine.key, role, row_id: bankLine.id, report_date: bankLine.reportDate || reportDate, original: { ...initial }, ...initial }
+  }
+  const bankEditActions = r => {
+    if (!can.admin || r.id == null || r.stub) return null
+    return <EntryEditButton label={`Edit bank entry ${r.chq || r.id}`} title="Edit bank entry" onClick={e => {
+      e.stopPropagation()
+      const selectedLine = matchedMode ? r.pair?.line || r : r
+      setError(''); setNote(''); setPin(null); setCandIndex(0)
+      if (matchedMode) setPairSel(r.pairIndex)
+      else setSel({ side: 'bank', key: r.key })
+      setDraft(null)
+      setBankDraft(makeBankDraft(selectedLine))
+    }} />
+  }
+  const bCols = useMemo(() => bankColumns(matchedMode, can.admin ? bankEditActions : null), [matchedMode, can.admin, uploadedFiles, reportDate, effectiveEdits])
   const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, decorateRow])
 
   // Matched face: one search / sort for the pairs, so the rows stay side by side.
@@ -305,6 +372,8 @@ export default function MatchDesk() {
   // ---- Matched face selection: a pair
   const [pairSel, setPairSel] = useState(null)
   const activePair = matchedMode && pairSel !== null ? pairs[pairSel] : null
+  const bankEditingLine = line || activePair?.line
+  const bankEditing = Boolean(bankEditingLine && bankDraft && bankDraft.key === bankEditingLine.key)
 
   const marks = useMemo(() => {
     const bankMarks = {}
@@ -330,8 +399,8 @@ export default function MatchDesk() {
   const click = side => r => {
     setError('')
     if (matchedMode) { setPairSel(prev => (prev === r.pairIndex ? null : r.pairIndex)); return }
-    if (r.reversed) { setSel(null); setPin(null); setDraft(null); setRevSel(prev => (prev?.key === r.key ? null : r)); return }
-    setRevSel(null); setDraft(null)
+    if (r.reversed) { setSel(null); setPin(null); setDraft(null); setBankDraft(null); setRevSel(prev => (prev?.key === r.key ? null : r)); return }
+    setRevSel(null); setDraft(null); setBankDraft(null)
     if (!sel || sel.side === side) {
       if (sel?.key === r.key) { setSel(null); setPin(null); return }
       setSel({ side, key: r.key }); setPin(null); setCandIndex(0); setNote('')
@@ -339,10 +408,27 @@ export default function MatchDesk() {
       setPin(prev => (prev === r.key ? null : r.key))
     }
   }
-  const clear = () => { setSel(null); setPin(null); setCandIndex(0); setPairSel(null); setError(''); setNote(''); setRevSel(null); setDraft(null) }
+  const clear = () => { setSel(null); setPin(null); setCandIndex(0); setPairSel(null); setError(''); setNote(''); setRevSel(null); setDraft(null); setBankDraft(null) }
   const startEdit = () => {
     if (!book) return
+    setBankDraft(can.admin ? makeBankDraft(line) : null)
     setDraft({ key: book.key, date: isoOf(book.date) || book.reportDate || '', party: book.party || '', ref: book.reference || '', amount: String(book.amount ?? '') })
+  }
+
+  const stageBankChanges = () => {
+    if (!bankDraft || !bankEditingLine || !stageEdit) return
+    const changed = BANK_EDIT_FIELDS.filter(([field]) => String(bankDraft[field] ?? '').trim() !== String(bankDraft.original[field] ?? '').trim())
+    if (!changed.length) { setBankDraft(null); return }
+    if (changed.some(([field]) => !String(bankDraft[field] ?? '').trim())) {
+      setError('Bank fields cannot be empty. Restore the original value or enter a replacement.')
+      return
+    }
+    const row = { report_date: bankDraft.report_date, customer_name: bankEditingLine.remarks || 'Bank statement entry', document_number: bankEditingLine.chq || '' }
+    changed.forEach(([field]) => stageEdit(row, {
+      target: bankDraft.role, role: bankDraft.role, row_id: bankDraft.row_id, field,
+      initialValue: bankDraft.original[field] ?? '',
+    }, String(bankDraft[field]).trim()))
+    setBankDraft(null); setError('')
   }
 
   async function doMatch() {
@@ -435,18 +521,25 @@ export default function MatchDesk() {
     const days = isBank ? effBankDays : bookDays
     const setDays = isBank && !matchedMode ? setBankDays : setBookDays
     const rows = isBank ? bankShown : bookShown
+    const query = isBank ? bankQuery : bookQuery
     const cols = isBank ? bCols : kCols
     const title = isBank ? `${face} bank lines` : `${face} book entries`
     return (
       <div className="desk-tools">
         <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
-        <label className="register-search-combo desk-search">
-          <Icon name="search" size={16} />
-          <input value={isBank ? bankQuery : bookQuery} onChange={e => (isBank ? setBankQuery : setBookQuery)(e.target.value)} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} aria-label={`Search ${title}`} />
-        </label>
-        <span className="desk-count">{rows.length.toLocaleString('en-IN')} · {formatAmount(isBank ? bankTotal : bookTotal)}</span>
-        <button type="button" className="outline" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)}>Print</button>
-        <button type="button" className="outline blue" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${face.toLowerCase()}_${daysLabel(days)}.csv`)}>Export</button>
+        <div className="desk-search-summary">
+          <label className="register-search-combo desk-search">
+            <Icon name="search" size={16} />
+            <input value={isBank ? bankQuery : bookQuery} onChange={e => (isBank ? setBankQuery : setBookQuery)(e.target.value)} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} aria-label={`Search ${title}`} />
+          </label>
+          {query.trim() && <span className="desk-count" aria-live="polite">{rows.length.toLocaleString('en-IN')} · {formatAmount(isBank ? bankTotal : bookTotal)}</span>}
+        </div>
+        <button type="button" className="outline desk-action" title="Print" aria-label={`Print ${title}`} onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/><path d="M18 11h.01"/></svg>
+        </button>
+        <button type="button" className="outline blue desk-action" title="Export CSV" aria-label={`Export ${title} as CSV`} onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${face.toLowerCase()}_${daysLabel(days)}.csv`)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></svg>
+        </button>
       </div>
     )
   }
@@ -516,7 +609,7 @@ export default function MatchDesk() {
 
       {/* Dock: the pair under review */}
       {!matchedMode && sel && (
-        <div className={`match-dock ${editing ? 'editing' : ''}`} role="region" aria-label="Pair under review">
+        <div className={`match-dock ${editing || bankEditing ? 'editing' : ''}`} role="region" aria-label="Pair under review">
           {editing ? <BookEditor book={book} draft={draft} onChange={setDraft} /> : <BookCard book={book} />}
           <div className="md-link">
             {comparison ? <ScoreRing score={comparison.score} /> : <span className="md-none">?</span>}
@@ -529,15 +622,19 @@ export default function MatchDesk() {
             )}
             {pinned && <span className="md-picked">picked by you</span>}
           </div>
-          <BankCard line={line} />
+          {bankEditing ? <BankEditor line={line} draft={bankDraft} onChange={setBankDraft} /> : <BankCard line={line} />}
           <div className="md-side">
             {comparison ? <Checks c={comparison} /> : <p className="md-hint">No close match on the other side. Click one there to compare it.</p>}
-            {comparison && can.edit && <input className="md-note" value={note} onChange={e => setNote(e.target.value)}
+            {comparison && can.edit && !bankEditing && <input className="md-note" value={note} onChange={e => setNote(e.target.value)}
               placeholder={editing ? 'Note (required): why the entry is reversed and entered again' : 'Note (optional)'} aria-label="Note for this match" />}
             <div className="md-actions">
-              <button type="button" className="md-clear" onClick={editing ? () => setDraft(null) : clear}>{editing ? 'Cancel edit' : 'Clear'}</button>
-              {can.edit && book && !editing && <button type="button" className="md-edit" onClick={startEdit} title="Correct the entry here and save it as a new entry (the original stays, marked reversed)">Edit entry</button>}
-              {can.edit && <button type="button" className="md-match" disabled={!comparison || busy} onClick={doMatch}>
+              <button type="button" className="md-clear" onClick={() => {
+                if (!editing && !bankEditing) clear()
+                else { if (editing) setDraft(null); if (bankEditing) setBankDraft(null) }
+              }}>{editing && bankEditing ? 'Cancel edits' : editing || bankEditing ? 'Cancel edit' : 'Clear'}</button>
+              {bankEditing && can.admin && <button type="button" className="md-edit" onClick={stageBankChanges}>Apply bank changes</button>}
+              {can.edit && book && !editing && !bankEditing && <button type="button" className="md-edit" onClick={startEdit} title="Edit the book entry before matching">Edit entry</button>}
+              {can.edit && <button type="button" className="md-match" disabled={!comparison || busy || bankEditing} onClick={doMatch}>
                 {busy ? 'Saving…' : editing ? 'Create new entry & match' : 'Match'} <kbd>⏎</kbd></button>}
             </div>
             {error && <p className="md-error">{error}</p>}
@@ -561,16 +658,19 @@ export default function MatchDesk() {
         </div>
       )}
       {activePair && (
-        <div className="match-dock matched" role="region" aria-label="Matched pair">
+        <div className={`match-dock matched ${bankEditing ? 'editing' : ''}`} role="region" aria-label="Matched pair">
           <BookCard book={activePair.book} />
           <div className="md-link"><span className="md-linked"><Icon name="refresh" size={18} /></span></div>
-          <BankCard line={activePair.line} />
+          {bankEditing ? <BankEditor line={activePair.line} draft={bankDraft} onChange={setBankDraft} /> : <BankCard line={activePair.line} />}
           <div className="md-side">
             <ul className="md-checks"><li className="ok">{activePair.book.link?.how || 'Matched'}</li>
               {activePair.book.link?.uid && <li className="muted">Match id {activePair.book.link.uid}</li>}
               {activePair.book.link?.note && <li className="muted">{activePair.book.link.note}</li>}</ul>
             <div className="md-actions">
-              <button type="button" className="md-clear" onClick={clear}>Close</button>
+              {bankEditing
+                ? <button type="button" className="md-clear" onClick={() => setBankDraft(null)}>Cancel edit</button>
+                : <button type="button" className="md-clear" onClick={clear}>Close</button>}
+              {bankEditing && can.admin && <button type="button" className="md-edit" onClick={stageBankChanges}>Apply bank changes</button>}
               {activePair.book.link?.manual && can.edit && <button type="button" className="md-unmatch" disabled={busy} onClick={() => doUnmatch(activePair.book.link.uid)}>{busy ? 'Unmatching…' : activePair.book.journal ? 'Undo new entry' : 'Unmatch'}</button>}
             </div>
             {error && <p className="md-error">{error}</p>}

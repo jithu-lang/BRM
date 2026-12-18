@@ -3,8 +3,7 @@ import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/clie
 import { useReport } from '../../app/ReportProvider'
 
 // What the app is showing: the entries that did NOT match the bank statement ('mismatched', the
-// default) or the pairs that did ('matched') — the flip button of the top bar switches it. Also the
-// manual matches made in the Bank Statement ⇄ Mismatched review.
+// default) or the pairs that did ('matched'). Also stores manual matches made in the review desk.
 const MatchCtx = createContext(null)
 const ENDPOINT = `${API_BASE}/api/bank-reconciliation/manual-matches`
 
@@ -27,8 +26,6 @@ export function MatchProvider({ children }) {
       window.history.replaceState(null, '', url)
     } catch { /* ignore */ }
   }, [])
-  const flip = useCallback(() => setMode(mode === 'matched' ? 'mismatched' : 'matched'), [mode, setMode])
-
   useEffect(() => {
     let alive = true
     apiFetch(ENDPOINT, { cache: 'no-store' })
@@ -74,8 +71,8 @@ export function MatchProvider({ children }) {
   }, [manual])
 
   const value = useMemo(() => ({
-    mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, clearLastAction: () => setLastAction(null),
-  }), [mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction])
+    mode, setMode, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, clearLastAction: () => setLastAction(null),
+  }), [mode, setMode, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction])
   return <MatchCtx.Provider value={value}>{children}</MatchCtx.Provider>
 }
 

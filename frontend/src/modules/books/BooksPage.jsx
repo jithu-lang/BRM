@@ -20,7 +20,7 @@ import { isoOf, useBookSplit } from '../matching/deskData'
 export const BOOK_TABS = [{ key: 'all', label: 'All' }, ...SOURCES.map(s => ({ key: s.key, label: s.short }))]
 const TAB_OF_VIEW = { collection: 'collection', receipt: 'receipt', tally: 'tally' }
 
-export default function BooksPage({ openTab }) {
+export default function BooksPage({ openTab, compare = false }) {
   const { reportDate, rangeActive, rangeDates, result, restoring, rangeLoading, goUpload } = useReport()
   const [tab, setTab] = useSessionState('brm-books-tab', 'all')
   // Opened as "Food collection" / "Receipt" / "Tally" (links elsewhere in the app): show that tab.
@@ -52,7 +52,7 @@ export default function BooksPage({ openTab }) {
         : tab === 'receipt' ? <RegisterReceipts />
         : tab === 'tally' ? <TallyPage />
         : tab === 'tmb' || tab === 'hdfc' ? <SoaPanel bank={tab} />
-        : <AllBooks books={books} days={days} />}
+        : <AllBooks books={books} days={days} compare={compare} />}
     </div>
   )
 }
@@ -116,7 +116,7 @@ const ALL_CSV = [
   ['How it matched', r => r.link?.how], ['Reason / note', r => r.link?.note || r.reason],
 ]
 
-function AllBooks({ books, days }) {
+function AllBooks({ books, days, compare = false }) {
   const rows = useMemo(() => [...books.open, ...books.matched, ...(books.reversed || [])]
     .filter(item => days.includes(item.reportDate) || days.includes(isoOf(item.date)))
     .map(item => ({ ...item, report_date: item.reportDate }))
@@ -130,6 +130,7 @@ function AllBooks({ books, days }) {
         chip={`${rows.length.toLocaleString('en-IN')} entries · ${open.toLocaleString('en-IN')} mismatches`} />
       <DataTable columns={ALL_COLUMNS} rows={rows} csvName="books_all.csv" csvColumns={ALL_CSV}
         placeholder="Search party, voucher, instrument, bank line…" minWidth={1100}
+        comparisonToolbar={compare}
         emptyText={books.loading ? 'Loading the books…' : 'No book entries for these dates.'} />
       <div className="footer-totals">
         <span>Entries <strong>{formatAmount(total)}</strong></span>

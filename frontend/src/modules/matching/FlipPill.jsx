@@ -1,4 +1,3 @@
-import React, { useEffect, useState } from 'react'
 import { useMatch } from './MatchContext'
 
 // UNO "reverse" style mark: two arrows chasing each other on a tilted card.
@@ -14,37 +13,22 @@ export function ReverseIcon({ size = 18 }) {
   )
 }
 
-// The round button tosses the current status onto its other face.
 export default function FlipPill({ active, onOpen }) {
-  const { mode, flip } = useMatch()
-  const [tossing, setTossing] = useState(false)
-  const matched = mode === 'matched'
-
-  useEffect(() => {
-    if (!tossing) return undefined
-    const timeout = window.setTimeout(() => setTossing(false), 600)
-    return () => window.clearTimeout(timeout)
-  }, [tossing])
-
-  const turn = () => {
-    if (tossing) return
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setTossing(true)
-    flip()
+  const { mode, setMode } = useMatch()
+  const choose = next => {
+    setMode(next)
+    onOpen?.()
   }
+
   return (
-    <div className={`flip-pill ${matched ? 'is-matched' : ''} ${active ? 'active' : ''} ${tossing ? 'is-tossing' : ''}`}>
-      <div className="flip-card" aria-live="polite" onAnimationEnd={() => setTossing(false)}>
-        <button type="button" className="flip-face front" onClick={onOpen} tabIndex={matched ? -1 : 0} aria-hidden={matched}>
-          <i className="flip-dot" /> Mismatched
-        </button>
-        <button type="button" className="flip-face back" onClick={onOpen} tabIndex={matched ? 0 : -1} aria-hidden={!matched}>
-          <i className="flip-dot" /> Matched
-        </button>
-      </div>
-      <button type="button" className="flip-btn" onClick={turn} aria-disabled={tossing || undefined}
-        aria-label={matched ? 'Flip to the mismatched entries' : 'Flip to the matched entries'}
-        title={matched ? 'Flip to Mismatched' : 'Flip to Matched'}>
-        <ReverseIcon />
+    <div className={`flip-pill ${active ? 'active' : ''}`} role="group" aria-label="Entry status">
+      <button type="button" className={`flip-face front${mode !== 'matched' ? ' selected' : ''}`}
+        onClick={() => choose('mismatched')} aria-pressed={mode !== 'matched'}>
+        <i className="flip-dot" /> Mismatched
+      </button>
+      <button type="button" className={`flip-face back${mode === 'matched' ? ' selected' : ''}`}
+        onClick={() => choose('matched')} aria-pressed={mode === 'matched'}>
+        <i className="flip-dot" /> Match
       </button>
     </div>
   )

@@ -56,7 +56,7 @@ function ModuleView({ moduleKey, compare = false }) {
   switch (moduleKey) {
     case 'upload': return <UploadPage />
     case 'carry': return <CarryPage />
-    case 'books': case 'collection': case 'receipt': case 'tally': return <BooksPage openTab={moduleKey} />
+    case 'books': case 'collection': case 'receipt': case 'tally': return <BooksPage openTab={moduleKey} compare={compare} />
     case 'remarks': return <SameRemarksPage />
     case 'bank': return <BankPage compact={compare} />
     case 'partial': return <PartialPage />
@@ -79,14 +79,14 @@ function CompareTray() {
       onDragOver={e => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
       onDragLeave={() => setOver(false)}
       onDrop={e => { if (!accepts(e)) return; e.preventDefault(); setOver(false); pinModule(e.dataTransfer.getData('text/brm-module')) }}>
-      <FlipPill active={view === 'mismatch' && !compareKey} onOpen={() => setView('mismatch')} />
+      <FlipPill active={view === 'mismatch' && !compareKey} onOpen={() => { if (!compareKey) setView('mismatch') }} />
       {pinned.map(key => {
         const item = NAV.find(n => n.key === key)
         if (!item) return null
         return (
           <span key={key} className={`tray-chip ${compareKey === key ? 'active' : ''}`}>
-            <button type="button" className="tray-open" onClick={() => openCompare(key)} title={`Compare ${item.label} with the mismatched entries`}>
-              <Icon name={MODULE_ICONS[key]} size={16} /> {item.label} <span className="tray-vs">⇄</span>
+            <button type="button" className="tray-open" onClick={() => openCompare(key)} title={`Open ${item.label} comparison`}>
+              <Icon name={MODULE_ICONS[key]} size={16} /> {item.label}
             </button>
             <button type="button" className="tray-remove" aria-label={`Remove ${item.label} from the top bar`} onClick={() => unpinModule(key)}>×</button>
           </span>
@@ -307,7 +307,7 @@ function Shell() {
       <main className="page">
         <header className="header simple-header">
           <div className="header-copy">
-            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
+            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} · ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
           </div>
           {!adminView && (
             <div className="header-right">

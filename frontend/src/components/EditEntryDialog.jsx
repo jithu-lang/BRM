@@ -16,7 +16,7 @@ export const editTargetOf = r => (
 )
 
 // Key of an entry for staged edits: the same source row edited from any module is one entry.
-export const pendingKeyOf = target => (target && target.row_id != null ? `${target.target}|${target.row_id}` : '')
+export const pendingKeyOf = target => (target && target.row_id != null ? `${target.target}|${target.row_id}${target.field ? `|${target.field}` : ''}` : '')
 
 export function EntryEditButton({ label = 'Edit this entry', title, onClick }) {
   return (

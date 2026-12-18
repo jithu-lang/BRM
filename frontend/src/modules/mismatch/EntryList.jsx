@@ -35,7 +35,7 @@ const COMPARE_COLUMNS = [...RECORD_COLUMNS, { key: 'status', label: 'Status', te
 
 export default function EntryList({ items, compact = false, registerLayout = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
   const { can } = useAuth()
-  const { setEditing, decorateRow, setView } = useReport()
+  const { setEditing, decorateRow, setView, compareKey } = useReport()
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [filters, setFilters] = useState({})
@@ -81,11 +81,24 @@ export default function EntryList({ items, compact = false, registerLayout = fal
             <Icon name="search" size={17} />
             <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search party, reference, amount…" aria-label="Search entries" />
           </label>
-          {shown.length > 0 && <span className="entry-total"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'entry' : 'entries'} · <b>{formatAmount(total)}</b></span>}
+          {(!compareKey || query.trim()) && <span className="entry-total" aria-live="polite"><b>{shown.length.toLocaleString('en-IN')}</b> {shown.length === 1 ? 'entry' : 'entries'} · <b>{formatAmount(total)}</b></span>}
           {showDateRange && (
             <div className="entry-toolbar-actions" role="group" aria-label="Print and export">
-              <button type="button" className="outline" onClick={() => window.print()}>Print</button>
-              <button type="button" className="outline blue" aria-label="Export CSV" onClick={exportCsv}>Export</button>
+              {compact ? (
+                <>
+                  <button type="button" className="outline comparison-icon-action" title="Print" aria-label="Print entries" onClick={() => window.print()}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/><path d="M18 11h.01"/></svg>
+                  </button>
+                  <button type="button" className="outline blue comparison-icon-action" title="Export CSV" aria-label="Export entries as CSV" onClick={exportCsv}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></svg>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="outline" onClick={() => window.print()}>Print</button>
+                  <button type="button" className="outline blue" aria-label="Export CSV" onClick={exportCsv}>Export</button>
+                </>
+              )}
             </div>
           )}
         </div>

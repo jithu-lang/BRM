@@ -31,6 +31,7 @@ export default function DataTable({
 }) {
   const reportDate = useContext(DateCtx)
   const report = useOptionalReport()
+  const comparisonActive = Boolean(report?.compareKey)
   const rangeDates = report?.rangeActive ? report.rangeDates : null
   const decorate = report?.decorateRow
   // Several dates: lead with the report date (table and CSV) when the rows carry one.
@@ -96,7 +97,7 @@ export default function DataTable({
 
   return (
     <>
-      <div className={`register-toolbar ${comparisonToolbar ? 'comparison-toolbar' : ''}`}>
+      <div className={`register-toolbar ${comparisonToolbar ? 'comparison-toolbar' : ''} ${comparisonActive ? 'comparison-active-toolbar' : ''}`}>
         {toolbarLeading}
         {comparisonToolbar ? (
           <label className="register-search-combo">
@@ -106,10 +107,23 @@ export default function DataTable({
         ) : (
           <input className="register-search" placeholder={placeholder || 'Search…'} value={search} onChange={e => setSearch(e.target.value)} />
         )}
-        <span className="row-count">{countLabel ? countLabel(visibleRows, rows) : `Showing ${visibleRows.length.toLocaleString('en-IN')} of ${rows.length.toLocaleString('en-IN')}`}</span>
+        {(!comparisonActive || searching) && <span className="row-count" aria-live="polite">{countLabel ? countLabel(visibleRows, rows) : `Showing ${visibleRows.length.toLocaleString('en-IN')} of ${rows.length.toLocaleString('en-IN')}`}</span>}
         {actions}
-        <button className="outline" onClick={() => window.print()}>Print</button>
-        <button className="outline blue" onClick={exportCsv}>{comparisonToolbar ? 'Export' : 'Export (CSV)'}</button>
+        {comparisonActive ? (
+          <>
+            <button type="button" className="outline comparison-icon-action" title="Print" aria-label="Print entries" onClick={() => window.print()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/><path d="M18 11h.01"/></svg>
+            </button>
+            <button type="button" className="outline blue comparison-icon-action" title="Export CSV" aria-label="Export entries as CSV" onClick={exportCsv}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v4h14v-4"/></svg>
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="outline" onClick={() => window.print()}>Print</button>
+            <button className="outline blue" onClick={exportCsv}>Export (CSV)</button>
+          </>
+        )}
       </div>
       <div className="table-wrap">
         <table className={`bill-table ${tableClassName}`.trim()} style={minWidth ? { minWidth } : undefined}>
