@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { API_BASE, apiFetch } from '../../api/client'
+import { API_BASE, apiFetch, describeError, parseResponse } from '../../api/client'
+import { readReports } from '../../lib/reportCache'
 import { mergeReports, useReport } from '../../app/ReportProvider'
 import { useBankEntries } from '../bankAccounts/useBankEntries'
 import { has, safeNumber } from '../../lib/format'
@@ -8,19 +9,6 @@ import { useMatch } from './MatchContext'
 
 // Data of the Bank Statement ⇄ Mismatched review for any set of dates.
 
-// Saved report of each date, read once and shared by both tables (per data version).
-const reportCache = new Map()
-function readReport(day, version) {
-  const key = `${day}|${version}`
-  if (!reportCache.has(key)) {
-    if (reportCache.size > 120) reportCache.clear()
-    reportCache.set(key, apiFetch(`${API_BASE}/api/bank-reconciliation/state?date=${encodeURIComponent(day)}`, { cache: 'no-store' })
-      .then(response => (response.ok ? response.json() : null))
-      .then(data => data?.report || null)
-      .catch(() => { reportCache.delete(key); return null }))
-  }
-  return reportCache.get(key)
-}
 
 export function useReportsFor(days) {
   const { dataVersion } = useReport()
@@ -30,7 +18,7 @@ export function useReportsFor(days) {
     if (!key) { setState({ report: null, loading: false }); return undefined }
     let alive = true
     setState(prev => ({ ...prev, loading: true }))
-    Promise.all(key.split(',').map(day => readReport(day, dataVersion).then(report => ({ day, report }))))
+    readReports(key.split(','), dataVersion)
       .then(states => { if (alive) setState({ report: mergeReports(states), loading: false }) })
     return () => { alive = false }
   }, [key, dataVersion])
@@ -62,12 +50,59 @@ function bankFields(columns = []) {
 }
 const num = text => safeNumber(String(text || '').replace(/,/g, ''))
 
-// Bank lines of one source ('bank_statement' = the reconciled statement, 'tmb', 'hdfc') for the dates.
+// Same Remarks: bank lines whose remarks repeat ("EBANK 1009") for different transactions, from
+// the Same Remarks module, as desk lines (each keyed by its own bank: tmb:123, so a match by hand
+// is saved like any other line). A line is "done" once it is matched or its review is saved.
+const SR_SOURCE = { bank_statement: 'bank_statement', tmb_bank_statement: 'tmb', hdfc_bank_statement: 'hdfc' }
+export function useSameRemarkLines(days) {
+  const { dataVersion } = useReport()
+  const key = days.join(',')
+  const [state, setState] = useState({ groups: [], loading: false, error: '' })
+  useEffect(() => {
+    if (!key) { setState({ groups: [], loading: false, error: '' }); return undefined }
+    const list = key.split(',').sort()
+    let alive = true
+    setState(prev => ({ ...prev, loading: true, error: '' }))
+    apiFetch(`${API_BASE}/api/bank-reconciliation/same-remarks?start=${list[0]}&end=${list[list.length - 1]}`, { cache: 'no-store' })
+      .then(async response => {
+        const { rawText, data } = await parseResponse(response)
+        if (!response.ok) throw new Error(describeError(data, rawText, response.status))
+        if (alive) setState({ groups: data?.groups || [], loading: false, error: '' })
+      })
+      .catch(error => { if (alive) setState({ groups: [], loading: false, error: error?.message || 'Could not load the same-remarks lines.' }) })
+    return () => { alive = false }
+  }, [key, dataVersion])
+  return useMemo(() => {
+    const wanted = new Set(key.split(','))
+    const lines = []
+    state.groups.forEach(group => group.rows.forEach((row, index) => {
+      if (!wanted.has(row.report_date) && !wanted.has(row.date)) return
+      const source = SR_SOURCE[row.bank_role] || 'bank_statement'
+      lines.push({
+        key: `${source}:${row.bank_row_id}`, source, id: row.bank_row_id, row, role: row.bank_role,
+        sameRemarks: { key: group.remarks_key, remarks: group.remarks, count: group.count, index: index + 1, kind: group.kind },
+        date: row.date, isoDate: row.date, reportDate: row.report_date,
+        remarks: row.remarks || '', chq: row.chq_no || '',
+        debit: safeNumber(row.debit), credit: safeNumber(row.credit), amount: safeNumber(row.credit) || safeNumber(row.debit),
+        side: safeNumber(row.credit) ? 'credit' : 'debit',
+        autoMatched: row.match_status === 'Matched' || Boolean(row.review), review: row.review,
+        collection: row.collection_number || '', brt: row.brt?.vr_no || '',
+      })
+    }))
+    return { lines, loading: state.loading, error: state.error }
+  }, [state, key])
+}
+
+// Bank lines of one source ('bank_statement' = the reconciled statement, 'tmb', 'hdfc', or
+// 'same_remarks' = the repeated-remark lines of any bank) for the dates.
 export function useBankLines(source, days) {
   const reconciled = source === 'bank_statement'
+  const sameRemarks = source === 'same_remarks'
   const reports = useReportsFor(reconciled ? days : [])
-  const entries = useBankEntries(reconciled ? 'tmb' : source, 'statement', !reconciled, days)
+  const entries = useBankEntries(reconciled || sameRemarks ? 'tmb' : source, 'statement', !reconciled && !sameRemarks, days)
+  const repeated = useSameRemarkLines(sameRemarks ? days : [])
   return useMemo(() => {
+    if (sameRemarks) return repeated
     const columns = reconciled ? reports.report?.bank_statement_details?.columns || [] : entries.data?.columns || []
     const rows = reconciled ? reports.report?.bank_statement_details?.rows || [] : entries.data?.rows || []
     const f = bankFields(columns)
@@ -86,7 +121,7 @@ export function useBankLines(source, days) {
       }
     })
     return { lines, loading: reconciled ? reports.loading : entries.loading, error: reconciled ? '' : entries.error }
-  }, [reconciled, reports, entries, source])
+  }, [reconciled, sameRemarks, repeated, reports, entries, source])
 }
 
 const LOCATION_CODES = { Coimbatore: '1UE', Irugur: '3LF', Mettupalayam: '1P6', Sulur: '38I', Tirupur: '1UF' }

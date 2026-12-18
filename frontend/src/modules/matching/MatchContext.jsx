@@ -45,13 +45,16 @@ export function MatchProvider({ children }) {
   const bankKeys = useMemo(() => new Set(manual.map(m => `${m.bank.source}:${m.bank.id}`)), [manual])
 
   // book: list item of the books side; line: bank line of the bank side.
-  const createMatch = useCallback(async (book, line, note = '') => {
+  // journal: { date, party, ref, amount } — the corrected entry ("Create new entry"); the original is
+  // kept, marked reversed.
+  const createMatch = useCallback(async (book, line, note = '', journal = null) => {
     const response = await apiFetch(ENDPOINT, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
       body: JSON.stringify({
         book_source: book.source, book_key: book.bookKey, book_date: book.reportDate || null,
         book_party: book.party || null, book_ref: book.reference || null, book_amount: book.amount || null,
         bank_source: line.source, bank_row_id: line.id, bank_date: line.reportDate || line.isoDate, note: note || null,
+        ...(journal ? { journal } : {}),
       }),
     })
     const { rawText, data } = await parseResponse(response)

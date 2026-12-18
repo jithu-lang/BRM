@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { CandidateBadge } from './MatchReview'
 import { tipProps } from '../../components/HoverTip'
+import { useProgressive } from '../../lib/progressive'
 
 // One table of the review desk. Same on both sides: equal spacing, solid sticky header, click a
 // header to sort, drag a header edge to resize (double-click resets), click a row to select it.
@@ -59,6 +60,10 @@ export default function DeskTable({
 }) {
   const [widths, setWidths] = useState(() => loadWidths(id))
   const wrap = useRef(null)
+  useImperativeHandle(ref, () => wrap.current)
+  // Rows are drawn in pages (the focused row is always drawn so it can be scrolled to).
+  const focusIndex = focusKey ? rows.findIndex(r => rowKey(r) === focusKey) : -1
+  const page = useProgressive(rows, 120, focusIndex)
 
   // Scroll the comparison pane without shifting the page or the other table.
   useEffect(() => {
@@ -115,7 +120,7 @@ export default function DeskTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map(r => {
+          {page.shown.map(r => {
             const k = rowKey(r)
             const m = marks[k] || {}
             const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score != null && 'is-candidate', m.activeCandidate && 'is-active-candidate', dim && !m.selected && m.score == null && 'is-dim'].filter(Boolean).join(' ')
@@ -138,6 +143,11 @@ export default function DeskTable({
               </tr>
             )
           })}
+          {page.hidden > 0 && (
+            <tr className="desk-more" ref={page.sentinel}><td colSpan={columns.length}>
+              {page.hidden.toLocaleString('en-IN')} more · scroll <button type="button" className="link-btn" onClick={e => { e.stopPropagation(); page.showAll() }}>Show all</button>
+            </td></tr>
+          )}
           {!rows.length && <tr className="desk-empty"><td colSpan={columns.length}>{loading ? 'Loading…' : emptyText}</td></tr>}
         </tbody>
       </table>
