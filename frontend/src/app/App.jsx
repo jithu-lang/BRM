@@ -3,9 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import BankPage from '../modules/bank/BankPage'
 import BooksPage from '../modules/books/BooksPage'
 import SameRemarksPage from '../modules/remarks/SameRemarksPage'
-import MismatchPage from '../modules/mismatch/MismatchPage'
 import { MatchProvider, useMatch } from '../modules/matching/MatchContext'
-import FlipPill from '../modules/matching/FlipPill'
 import MatchDesk from '../modules/matching/MatchDesk'
 import CarryPage from '../modules/carry/CarryPage'
 import { NewlyMatchedPage, ReviewedPage } from '../modules/matched/ManualMatchPages'
@@ -26,10 +24,9 @@ import { DateCtx } from './DateContext'
 import { DATELESS_VIEWS, NAV } from './constants'
 import { ReportProvider, useReport } from './ReportProvider'
 import { useAuth } from '../auth/AuthProvider'
-import { useSessionState } from '../lib/useSessionState'
 
 // Pages that render without a saved report (their TMB / HDFC tables do not need one).
-const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'books', 'collection', 'receipt', 'tally', 'remarks', 'mismatch', 'newmatch', 'reviewed'])
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'books', 'collection', 'receipt', 'tally', 'remarks', 'compare', 'newmatch', 'reviewed'])
 const BOOK_VIEWS = new Set(['books', 'collection', 'receipt', 'tally'])
 
 export default function App() {
@@ -67,37 +64,9 @@ function ModuleView({ moduleKey, compare = false }) {
     case 'audit': return can.admin ? <AuditPage /> : null
     case 'users': return can.admin ? <UsersPage /> : null
     case 'account': return <AccountPage />
-    default: return <MismatchPage />
+    case 'compare': return <MatchDesk />
+    default: return <UploadPage />
   }
-}
-
-// Top bar: "Mismatched entries" plus the modules dragged here from the left rail. Picking a
-// module shows it beside the mismatched entries; × takes it out of the bar.
-function CompareTray() {
-  const { view, compareKey, pinned, pinModule, unpinModule, openCompare, setView } = useReport()
-  const [over, setOver] = useState(false)
-  const accepts = e => Array.from(e.dataTransfer?.types || []).includes('text/brm-module')
-  return (
-    <nav className={`compare-tray ${over ? 'drop-over' : ''}`} aria-label="Compare"
-      onDragOver={e => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }}
-      onDragLeave={() => setOver(false)}
-      onDrop={e => { if (!accepts(e)) return; e.preventDefault(); setOver(false); pinModule(e.dataTransfer.getData('text/brm-module')) }}>
-      <FlipPill active={view === 'mismatch' && !compareKey} onOpen={() => setView('mismatch')} />
-      {pinned.map(key => {
-        const item = NAV.find(n => n.key === key)
-        if (!item) return null
-        return (
-          <span key={key} className={`tray-chip ${compareKey === key ? 'active' : ''}`}>
-            <button type="button" className="tray-open" onClick={() => openCompare(key)} title={`Compare ${item.label} with the mismatched entries`}>
-              <Icon name={MODULE_ICONS[key]} size={16} /> {item.label} <span className="tray-vs">⇄</span>
-            </button>
-            <button type="button" className="tray-remove" aria-label={`Remove ${item.label} from the top bar`} onClick={() => unpinModule(key)}>×</button>
-          </span>
-        )
-      })}
-      <span className="tray-hint">{pinned.length ? 'Drop more modules here' : 'Drag a module here (e.g. Bank Statement) to compare'}</span>
-    </nav>
-  )
 }
 
 // Upload from anywhere: the files are compared with the bank statement, then the mismatches show.
@@ -179,12 +148,8 @@ function Notifications({ uploadedCount, effectiveEdits, message, error, setView 
 }
 
 function Shell() {
-  const { mode: matchMode, unseenCount } = useMatch()
-  const matchFace = matchMode === 'matched' ? 'Matched' : 'Mismatched'
+  const { unseenCount } = useMatch()
   const { user, logout, can } = useAuth()
-  // Which table is on the left, per compared module: kept when leaving the page and coming back.
-  const [swappedBy, setSwappedBy] = useSessionState('brm-compare-swapped', {})
-  const [draggingPanel, setDraggingPanel] = useState('')
   const {
     reportDate,
     restoring,
@@ -207,7 +172,6 @@ function Shell() {
     rangeActive,
     selectedLocation,
     effectiveEdits,
-    compareKey,
     locations,
     setSelectedLocation,
     dateScoped,
@@ -215,52 +179,6 @@ function Shell() {
     ownFileMissing,
     allTotal,
   } = useReport()
-  const compareSwapped = Boolean(swappedBy[compareKey])
-  const setCompareSwapped = update => setSwappedBy(prev => ({ ...prev, [compareKey]: typeof update === 'function' ? update(Boolean(prev[compareKey])) : update }))
-
-  function startPanelDrag(panel, event) {
-    event.dataTransfer.setData('text/brm-panel', panel)
-    event.dataTransfer.effectAllowed = 'move'
-    setDraggingPanel(panel)
-  }
-  function acceptPanelDrop(event) {
-    if (Array.from(event.dataTransfer?.types || []).includes('text/brm-panel')) {
-      event.preventDefault()
-      event.dataTransfer.dropEffect = 'move'
-    }
-  }
-  function dropPanel(target, event) {
-    const source = event.dataTransfer.getData('text/brm-panel')
-    if (!source) return
-    event.preventDefault()
-    if (source !== target) setCompareSwapped(value => !value)
-    setDraggingPanel('')
-  }
-  const modulePanel = (
-    <section key="module" className={`compare-box ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
-      onDragOver={acceptPanelDrop} onDrop={event => dropPanel('module', event)}>
-      <div className="compare-box-head">
-        <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
-        <div className="compare-head-actions">
-          <button type="button" className="link-btn" onClick={() => setView(compareKey)}>Open full page</button>
-          <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('module', event)} onDragEnd={() => setDraggingPanel('')}
-            title="Drag this table left or right" aria-label="Drag module table">⠿</span>
-        </div>
-      </div>
-      <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
-    </section>
-  )
-  const mismatchPanel = (
-    <section key="mismatch" className={`compare-box questions face-${matchMode === 'matched' ? 'matched' : 'mismatched'} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
-      onDragOver={acceptPanelDrop} onDrop={event => dropPanel('mismatch', event)}>
-      <div className="compare-box-head">
-        <span><Icon name="layers" size={18} /> Mismatched</span>
-        <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('mismatch', event)} onDragEnd={() => setDraggingPanel('')}
-          title="Drag this table left or right" aria-label="Drag mismatched table">⠿</span>
-      </div>
-      <div className="compare-scroll"><MismatchPage compact /></div>
-    </section>
-  )
   // Admin / account pages are not about one report date: no date filter or report notices there.
   const adminView = DATELESS_VIEWS.has(view) && view !== 'upload'
   // An admin-only page opened from a bookmark by a non-admin goes back to Upload.
@@ -271,14 +189,14 @@ function Shell() {
     <DateCtx.Provider value={reportDate}>
     <div className="ui app-frame">
       <header className="topbar">
-        <button type="button" className="brand" onClick={() => setView('mismatch')} aria-label="Avensons Bank Reconciliation — mismatched entries">
+        <button type="button" className="brand" onClick={() => setView('upload')} aria-label="Avensons Bank Reconciliation — upload files">
           <img className="brand-logo" src={avensonsLogo} alt="" />
           <span className="brand-text">
             <strong>Avensons</strong>
             <span>Bank Reconciliation</span>
           </span>
         </button>
-        <CompareTray />
+        <span className="topbar-spacer" />
         <div className="top-actions">
           {can.edit && <TopUpload />}
           <button type="button" className="round-btn" aria-label="Search this page (Ctrl+F)" title="Search (Ctrl+F)" onClick={openFind}><Icon name="search" /></button>
@@ -288,14 +206,13 @@ function Shell() {
       </header>
 
       <div className="frame-body">
-        <aside className="rail" aria-label="Modules — drag one to the top bar to compare it with the mismatched entries">
+        <aside className="rail" aria-label="Modules">
           {NAV.filter(item => !item.hidden && !item.home && (!item.admin || can.admin)).map(item => (
-            <button key={item.key} type="button" draggable
-              className={`rail-btn ${(view === item.key || (item.key === 'books' && BOOK_VIEWS.has(view))) && !compareKey ? 'active' : ''} ${compareKey === item.key ? 'comparing' : ''}`}
+            <button key={item.key} type="button"
+              className={`rail-btn ${view === item.key || (item.key === 'books' && BOOK_VIEWS.has(view)) ? 'active' : ''}`}
               onClick={() => setView(item.key)}
-              onDragStart={e => { e.dataTransfer.setData('text/brm-module', item.key); e.dataTransfer.effectAllowed = 'copy' }}
-              title={`${item.label} — click to open, drag to the top bar to compare`} aria-label={item.label}
-              aria-current={view === item.key && !compareKey ? 'page' : undefined}>
+              title={item.label} aria-label={item.label}
+              aria-current={view === item.key ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
               <span className="rail-label">{item.label}</span>
               {item.key === 'newmatch' && unseenCount > 0 && view !== 'newmatch' && <i className="rail-dot" aria-label={`${unseenCount} new`} />}
@@ -310,11 +227,12 @@ function Shell() {
       <main className="page">
         <header className="header simple-header">
           <div className="header-copy">
-            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
+            <h1>{BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
           </div>
           {!adminView && (
             <div className="header-right">
-              {compareKey ? <DateRangeButton singlePill calendarStrip /> : <DateRangeButton singlePill />}
+              {/* Compare has a date filter above each of its two tables instead */}
+              {view !== 'compare' && <DateRangeButton singlePill />}
               {locations.length > 0 && (
                 <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
                   <Icon name="pin" size={17} />
@@ -330,15 +248,11 @@ function Shell() {
         </header>
         <GlobalBar minimal />
 
-        {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'mismatch' && !compareKey && <div className="notice warn slim">The files changed since this report was built — it rebuilds automatically.</div>}
+        {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'compare' && <div className="notice warn slim">The files changed since this report was built — it rebuilds automatically.</div>}
         {message && <div key={message} className="toast success" role="status">{message}</div>}
         {error && <div className="notice error">{error}</div>}
 
-        {compareKey ? (
-          compareKey === 'bank' ? <MatchDesk /> : <div className="compare-grid">
-            {compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}
-          </div>
-        ) : view === 'mismatch' ? <MismatchPage /> : (
+        {view === 'compare' ? <MatchDesk /> : (
           <>
             {dateScoped && view !== 'carry' && result && !restoring && ownFileMissing && (
               <div className="notice warn slim">No {ownFileMissing} for this date yet.</div>

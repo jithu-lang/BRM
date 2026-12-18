@@ -12,11 +12,14 @@ import { SOURCES, sourceOf } from '../mismatch/entries'
 import DeskTable, { exportCsv, printTable, sortRows } from './DeskTable'
 import { isoOf, useBankLines, useBookSplit } from './deskData'
 import { useMatch } from './MatchContext'
-import { ReverseIcon } from './FlipPill'
 import { closest, compare } from './scoring'
 import { useSessionState, useTableDays } from '../../lib/useSessionState'
 
-// Bank Statement ⇄ Mismatched / Matched review desk.
+// Compare module: books (left) against the bank statement (right). The switch in the middle shows
+//  Mismatch — the entries and lines not matched yet (match them by hand here),
+//  Match — the matched pairs, row by row,
+//  Excess / Shortage — an open entry and an open bank line with the same reference (transaction id
+//    or cheque number) but a different amount, side by side; click a pair to check and match it.
 //  Mismatched face: only the bank lines and book entries that are NOT matched. Click an entry on
 //  either side: its closest relatives on the other side light up (best first, with a score) and the
 //  dock compares the pair — amount, reference, date, party. Match (Enter) records the pair by hand.
@@ -41,20 +44,26 @@ function useSearchSort(rows, columns, query) {
 }
 
 // ---- Columns: only what is needed to match / correct -------------------------------------------
-function bankColumns(matchedMode, actions) {
+function bankColumns(matchedMode, actions, esMode = false) {
   return [
     { key: 'date', label: 'Date', pct: matchedMode ? 19 : 15, min: matchedMode ? 124 : 92, text: r => niceDate(r.date), sort: r => r.isoDate },
     { key: 'remarks', label: 'Remarks', min: 150, text: r => [r.remarks, r.sameRemarks && 'same remarks'].filter(Boolean).join(' '),
       render: r => (r.sameRemarks
         ? <span className="dt-party"><span className="dt-clamp">{r.remarks || '—'}</span><small><span className="src-tag src-same">{r.sameRemarks.index} of {r.sameRemarks.count}</span>same remarks · {String(r.source === 'bank_statement' ? 'Bank' : r.source).toUpperCase()}</small></span>
         : <span className="dt-clamp">{r.remarks || '—'}</span>) },
-    { key: 'chq', label: 'Chq No', pct: 13, min: 74, text: r => r.chq, render: r => r.chq || <span className="none">—</span> },
+    { key: 'chq', label: 'Chq No', pct: 11, min: 70, text: r => r.chq, render: r => r.chq || <span className="none">—</span> },
     ...(matchedMode
       ? [{ key: 'amount', label: 'Amount', pct: 16, min: 96, num: true, text: r => formatPlain(r.amount), sort: r => r.amount,
           render: r => <span className={`amt-cell ${r.side}`}><b>{formatPlain(r.amount)}</b><small>{r.side === 'credit' ? 'Cr' : 'Dr'}</small></span> }]
+      : esMode ? [
+          { key: 'amount', label: 'Amount', pct: 16, min: 96, num: true, text: r => formatPlain(r.amount), sort: r => r.amount,
+            render: r => <span className={`amt-cell ${r.side}`}><b>{formatPlain(r.amount)}</b><small>{r.side === 'credit' ? 'Cr' : 'Dr'}</small></span> },
+          { key: 'diff', label: 'Difference', pct: 17, min: 104, num: true, text: r => `${r.diff > 0 ? 'Excess' : 'Shortage'} ${formatPlain(Math.abs(r.diff))}`, sort: r => r.diff,
+            render: r => <span className={`es-diff ${r.diff > 0 ? 'excess' : 'short'}`}><b>{r.diff > 0 ? '+' : '−'}{formatPlain(Math.abs(r.diff))}</b><small>{r.diff > 0 ? 'Excess' : 'Shortage'}</small></span> },
+        ]
       : [
-          { key: 'debit', label: 'Debit', pct: 14, min: 84, num: true, text: r => (r.debit ? formatPlain(r.debit) : ''), sort: r => r.debit, render: r => (r.debit ? formatPlain(r.debit) : <span className="none">—</span>) },
-          { key: 'credit', label: 'Credit', pct: 14, min: 84, num: true, text: r => (r.credit ? formatPlain(r.credit) : ''), sort: r => r.credit, render: r => (r.credit ? <b>{formatPlain(r.credit)}</b> : <span className="none">—</span>) },
+          { key: 'debit', label: 'Debit', pct: 15, min: 90, num: true, text: r => (r.debit ? formatPlain(r.debit) : ''), sort: r => r.debit, render: r => (r.debit ? formatPlain(r.debit) : <span className="none">—</span>) },
+          { key: 'credit', label: 'Credit', pct: 15, min: 90, num: true, text: r => (r.credit ? formatPlain(r.credit) : ''), sort: r => r.credit, render: r => (r.credit ? <b>{formatPlain(r.credit)}</b> : <span className="none">—</span>) },
           ...(actions ? [{ key: 'act', label: '', srLabel: 'Edit or delete', pct: 11, min: 70, render: actions }] : []),
         ]),
   ]
@@ -167,8 +176,10 @@ const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export default function MatchDesk() {
   const { can } = useAuth()
   const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow, deleteEntry, deletingEntry } = useReport()
-  const { mode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
+  const { mode, setMode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
   const matchedMode = mode === 'matched'
+  const esMode = mode === 'shortage'
+  const paired = matchedMode || esMode // row n on the left goes with row n on the right
 
   // Dates: each table has its own; on the Matched face the pairs share the books' dates.
   const pageDays = useMemo(() => (rangeActive ? rangeDates : [reportDate]).filter(Boolean), [rangeActive, rangeDates, reportDate])
@@ -224,6 +235,43 @@ export default function MatchDesk() {
   // Originals reversed by a journal: listed after the open entries, greyed, with their note.
   const reversedBooks = useMemo(() => (books.reversed || []).filter(inBookDays).filter(bySource), [books.reversed, inBookDays, bookSource])
 
+  // ---- Excess / Shortage face: an open entry and an open line that share the reference
+  // (transaction id / cheque number) but not the amount. Each line goes with its closest entry.
+  const esAll = useMemo(() => {
+    if (!esMode) return []
+    const digits = text => String(text || '').replace(/\D/g, '')
+    const byLast4 = new Map()
+    openBank.forEach(line => {
+      const text = digits(`${line.remarks} ${line.chq}`)
+      for (let i = 0; i + 4 <= text.length; i += 1) {
+        const k = text.slice(i, i + 4)
+        if (!byLast4.has(k)) byLast4.set(k, new Set())
+        byLast4.get(k).add(line)
+      }
+    })
+    const found = []
+    openBooksAll.forEach(book => {
+      const ref = digits(book.reference)
+      if (ref.length < 4) return
+      // the same strict reference rules as everywhere (scoring.compare); this only narrows the lines
+      const near = new Set([...(byLast4.get(ref.slice(0, 4)) || []), ...(byLast4.get(ref.slice(-4)) || [])])
+      near.forEach(line => {
+        const c = compare(book, line)
+        const sameRef = ['full', 'exact', 'cheque', 'last4'].includes(c.reference?.level)
+        const diff = c.amount?.diff
+        if (sameRef && ['close', 'different'].includes(c.amount?.level) && diff !== null && Math.abs(diff) >= 0.01) found.push({ book, line, diff, score: c.score })
+      })
+    })
+    found.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff) || b.score - a.score)
+    const usedBook = new Set()
+    const usedLine = new Set()
+    return found.filter(p => {
+      if (usedBook.has(p.book.key) || usedLine.has(p.line.key)) return false
+      usedBook.add(p.book.key); usedLine.add(p.line.key); return true
+    }).sort((a, b) => String(a.line.isoDate).localeCompare(String(b.line.isoDate)) || a.line.amount - b.line.amount)
+  }, [esMode, openBank, openBooksAll])
+  const esPairs = useMemo(() => esAll.filter(p => bySource(p.book)), [esAll, bookSource])
+
   // ---- Matched face: pairs (book entry, bank line) of the selected bank source
   const pairs = useMemo(() => {
     if (!matchedMode) return []
@@ -260,8 +308,9 @@ export default function MatchDesk() {
   useEffect(() => { setSel(null); setPin(null); setCandIndex(0); setError(''); setRevSel(null); setDraft(null) }, [mode, bankSource, bookSource, bankDays, bookDays])
 
   // rows as shown in each table
-  const bankRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.line, key: `p${i}|${p.line.key}`, pairIndex: i, pair: p })) : openBank
-  const bookRowsBase = matchedMode ? pairs.map((p, i) => ({ ...p.book, key: `p${i}|${p.book.key}`, pairIndex: i, pair: p })) : [...openBooks, ...reversedBooks]
+  const pairList = matchedMode ? pairs : esPairs
+  const bankRowsBase = paired ? pairList.map((p, i) => ({ ...p.line, key: `p${i}|${p.line.key}`, pairIndex: i, pair: p, diff: p.diff })) : openBank
+  const bookRowsBase = paired ? pairList.map((p, i) => ({ ...p.book, key: `p${i}|${p.book.key}`, pairIndex: i, pair: p })) : [...openBooks, ...reversedBooks]
 
   // Edit pencil and delete bin of a row (books side and bank side); both show on hover.
   const actions = r => {
@@ -275,17 +324,17 @@ export default function MatchDesk() {
       </span>
     )
   }
-  const bCols = useMemo(() => bankColumns(matchedMode, actions), [matchedMode, can.edit, can.admin, decorateRow, deletingEntry])
+  const bCols = useMemo(() => bankColumns(matchedMode, esMode ? null : actions, esMode), [matchedMode, esMode, can.edit, can.admin, decorateRow, deletingEntry])
   const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, can.admin, decorateRow, deletingEntry])
 
   // Matched face: one search / sort for the pairs, so the rows stay side by side.
   const [pairSort, setPairSort] = useState({ side: null, key: null, dir: 'asc' })
-  const bankSS = useSearchSort(bankRowsBase, bCols, matchedMode ? '' : bankQuery)
-  const bookSS = useSearchSort(bookRowsBase, kCols, matchedMode ? '' : bookQuery)
+  const bankSS = useSearchSort(bankRowsBase, bCols, paired ? '' : bankQuery)
+  const bookSS = useSearchSort(bookRowsBase, kCols, paired ? '' : bookQuery)
   const pairedRows = useMemo(() => {
-    if (!matchedMode) return null
+    if (!paired) return null
     const q = (bankQuery || bookQuery).trim().toLowerCase()
-    let idx = pairs.map((_, i) => i)
+    let idx = pairList.map((_, i) => i)
     if (q) idx = idx.filter(i => [...bCols.map(c => c.text?.(bankRowsBase[i])), ...kCols.map(c => c.text?.(bookRowsBase[i]))].join(' ').toLowerCase().includes(q))
     if (pairSort.key) {
       const cols = pairSort.side === 'bank' ? bCols : kCols
@@ -294,10 +343,10 @@ export default function MatchDesk() {
       idx = sorted.map(r => r.pairIndex)
     }
     return { bank: idx.map(i => bankRowsBase[i]), books: idx.map(i => bookRowsBase[i]) }
-  }, [matchedMode, pairs, bankQuery, bookQuery, pairSort, bCols, kCols])
-  const bankShown = matchedMode ? pairedRows.bank : bankSS.shown
-  const bookShown = matchedMode ? pairedRows.books : bookSS.shown
-  const sortFor = side => (matchedMode
+  }, [paired, pairList, bankQuery, bookQuery, pairSort, bCols, kCols])
+  const bankShown = paired ? pairedRows.bank : bankSS.shown
+  const bookShown = paired ? pairedRows.books : bookSS.shown
+  const sortFor = side => (paired
     ? { sort: pairSort.side === side ? pairSort : { key: null, dir: 'asc' },
         onSort: key => setPairSort(prev => (prev.side === side && prev.key === key ? { side, key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { side, key, dir: 'asc' })) }
     : (side === 'bank' ? bankSS : bookSS))
@@ -305,7 +354,7 @@ export default function MatchDesk() {
   // ---- Suggestions (Mismatched face)
   const selected = sel && (sel.side === 'bank' ? openBank : openBooksAll).find(r => r.key === sel.key)
   const others = sel ? (sel.side === 'bank' ? openBooksAll.filter(bySource) : openBank) : []
-  const cands = useMemo(() => (!matchedMode && selected ? closest(selected, sel.side, others) : []), [matchedMode, selected, sel, others])
+  const cands = useMemo(() => (!paired && selected ? closest(selected, sel.side, others) : []), [paired, selected, sel, others])
   const pinned = pin && others.find(r => r.key === pin)
   const counterpart = pinned || cands[candIndex]?.item || null
   const book = sel?.side === 'books' ? selected : counterpart
@@ -317,11 +366,12 @@ export default function MatchDesk() {
   // ---- Matched face selection: a pair
   const [pairSel, setPairSel] = useState(null)
   const activePair = matchedMode && pairSel !== null ? pairs[pairSel] : null
+  useEffect(() => { setPairSel(null); setPairSort({ side: null, key: null, dir: 'asc' }) }, [mode, bankSource, bookSource])
 
   const marks = useMemo(() => {
     const bankMarks = {}
     const bookMarks = {}
-    if (matchedMode) {
+    if (paired) {
       bankShown.forEach(r => { bankMarks[r.key] = { pair: r.pairIndex + 1, selected: r.pairIndex === pairSel } })
       bookShown.forEach(r => { bookMarks[r.key] = { pair: r.pairIndex + 1, selected: r.pairIndex === pairSel } })
       return { bank: bankMarks, books: bookMarks }
@@ -333,15 +383,21 @@ export default function MatchDesk() {
     cands.forEach((c, i) => { theirs[c.item.key] = { score: c.score, best: !pinned && i === candIndex } })
     if (pinned) theirs[pinned.key] = { ...(theirs[pinned.key] || {}), selected: true, score: comparison?.score }
     return { bank: bankMarks, books: bookMarks }
-  }, [matchedMode, bankShown, bookShown, pairSel, sel, cands, candIndex, pinned, comparison])
+  }, [paired, bankShown, bookShown, pairSel, sel, cands, candIndex, pinned, comparison])
 
-  const focus = matchedMode
+  const focus = paired
     ? { bank: pairSel !== null ? bankShown.find(r => r.pairIndex === pairSel)?.key : null, books: pairSel !== null ? bookShown.find(r => r.pairIndex === pairSel)?.key : null }
     : { bank: sel?.side === 'books' ? counterpart?.key : null, books: sel?.side === 'bank' ? counterpart?.key : null }
 
   const click = side => r => {
     setError('')
     if (matchedMode) { setPairSel(prev => (prev === r.pairIndex ? null : r.pairIndex)); return }
+    if (esMode) {
+      // a pair: its entry and its line go into the dock, ready to check and match
+      setRevSel(null); setDraft(null); setNote(''); setError('')
+      if (pairSel === r.pairIndex) { setPairSel(null); setSel(null); setPin(null); return }
+      setPairSel(r.pairIndex); setSel({ side: 'books', key: r.pair.book.key }); setPin(r.pair.line.key); return
+    }
     if (r.reversed) { setSel(null); setPin(null); setDraft(null); setRevSel(prev => (prev?.key === r.key ? null : r)); return }
     setRevSel(null); setDraft(null)
     if (!sel || sel.side === side) {
@@ -397,7 +453,7 @@ export default function MatchDesk() {
   const bookTable = useRef(null)
   const syncing = useRef(false)
   const syncFrom = from => () => {
-    if (!matchedMode || syncing.current) return
+    if (!paired || syncing.current) return
     const a = from === 'bank' ? bankTable.current : bookTable.current
     const b = from === 'bank' ? bookTable.current : bankTable.current
     if (!a || !b) return
@@ -406,9 +462,7 @@ export default function MatchDesk() {
     window.requestAnimationFrame(() => { syncing.current = false })
   }
 
-  // ---- Layout: swap by dragging a panel's handle; resize with the divider
-  const [swapped, setSwapped] = useSessionState('brm-desk-swapped', false)
-  const [dragging, setDragging] = useState('')
+  // ---- Layout: books always on the left, the bank statement on the right; resize with the divider
   const [split, setSplit] = useState(readSplit)
   const gridRef = useRef(null)
   const startDivider = e => {
@@ -423,104 +477,107 @@ export default function MatchDesk() {
     document.body.classList.add('col-resizing')
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up)
   }
-  const panelDrop = target => ({
-    onDragOver: e => { if (Array.from(e.dataTransfer?.types || []).includes('text/brm-desk')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } },
-    onDrop: e => { const from = e.dataTransfer.getData('text/brm-desk'); if (!from) return; e.preventDefault(); if (from !== target) setSwapped(v => !v); setDragging('') },
-  })
-  const handle = name => (
-    <span className="compare-drag-handle" draggable title="Drag to swap the two tables" aria-label="Drag to swap the tables"
-      onDragStart={e => { e.dataTransfer.setData('text/brm-desk', name); e.dataTransfer.effectAllowed = 'move'; setDragging(name) }}
-      onDragEnd={() => setDragging('')}>⠿</span>
-  )
-
   const bookCounts = useMemo(() => {
-    const list = matchedMode ? books.matched.filter(inBookDays).filter(onThisBank) : openBooksAll
+    const list = matchedMode ? books.matched.filter(inBookDays).filter(onThisBank) : esMode ? esAll.map(p => p.book) : openBooksAll
     return list.reduce((n, i) => ({ ...n, [i.source]: (n[i.source] || 0) + 1, all: n.all + 1 }), { all: 0 })
-  }, [matchedMode, books.matched, inBookDays, onThisBank, openBooksAll])
+  }, [matchedMode, esMode, esAll, books.matched, inBookDays, onThisBank, openBooksAll])
   const bookSources = [{ key: 'all', label: 'All', count: bookCounts.all }, ...SOURCES.filter(s => bookCounts[s.key]).map(s => ({ key: s.key, label: s.short, count: bookCounts[s.key] }))]
-  const face = matchedMode ? 'Matched' : 'Mismatched'
+  const face = matchedMode ? 'Matched' : esMode ? 'Excess / Shortage' : 'Mismatched'
+  const faceKey = matchedMode ? 'matched' : esMode ? 'shortage' : 'mismatched'
 
-  const toolbar = (side) => {
+  // One side's filters: its tabs, then its date and search / print / export, above its table.
+  const filters = side => {
     const isBank = side === 'bank'
     const days = isBank ? effBankDays : bookDays
     const setDays = isBank && !matchedMode ? setBankDays : setBookDays
     const rows = isBank ? bankShown : bookShown
     const cols = isBank ? bCols : kCols
     const title = isBank ? `${face} bank lines` : `${face} book entries`
+    const query = isBank ? bankQuery : bookQuery
+    const tabs = isBank
+      ? BANK_SOURCES.map(s => <button key={s.key} type="button" className={bankSource === s.key ? 'active' : ''} aria-pressed={bankSource === s.key} onClick={() => setBankSource(s.key)}>{s.label}</button>)
+      : bookSources.map(s => <button key={s.key} type="button" className={bookSource === s.key ? 'active' : ''} aria-pressed={bookSource === s.key} onClick={() => setBookSource(s.key)}>{s.label}<span>{s.count.toLocaleString('en-IN')}</span></button>)
     return (
-      <div className="desk-tools">
-        <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
-        {(isBank ? bankQuery : bookQuery).trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
-        <span className="tool-icons">
-          <SearchToggle value={isBank ? bankQuery : bookQuery} onChange={isBank ? setBankQuery : setBookQuery} placeholder={matchedMode ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
-          <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
-          <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${face.toLowerCase()}_${daysLabel(days)}.csv`)} />
-        </span>
+      <div className={`df-side df-${side}`}>
+        <div className="df-row df-tabs">
+          <span className="df-title" data-tip={isBank ? 'Bank statement (right table)' : 'Books (left table)'} aria-label={isBank ? 'Bank statement' : 'Books'}><Icon name={isBank ? 'bank' : 'layers'} size={17} /></span>
+          <div className="cmp-sources" role="group" aria-label={isBank ? 'Bank statement to show' : 'Book entries to show'}>{tabs}</div>
+        </div>
+        <div className="df-row desk-tools">
+          {isBank && <span className="tool-icons">
+            <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+            <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
+            <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${bankSource}_${faceKey}_${daysLabel(days)}.csv`)} />
+          </span>}
+          {isBank && query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
+          <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
+          {!isBank && query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
+          {!isBank && <span className="tool-icons">
+            <SearchToggle value={query} onChange={setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+            <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
+            <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `books_${faceKey}_${daysLabel(days)}.csv`)} />
+          </span>}
+        </div>
       </div>
     )
   }
 
+  const FACES = [
+    { key: 'mismatched', label: 'Mismatch', tone: 'bad' },
+    { key: 'matched', label: 'Match', tone: 'ok' },
+    { key: 'shortage', label: 'Excess / Shortage', tone: 'warn' },
+  ]
+  const faceSwitch = (
+    <div className="df-center">
+      <div className="face-switch" role="tablist" aria-label="Show">
+        {FACES.map(f => (
+          <button key={f.key} type="button" role="tab" aria-selected={faceKey === f.key} className={`fs-${f.tone} ${faceKey === f.key ? 'active' : ''}`} onClick={() => setMode(f.key)}>
+            <i className="fs-dot" />{f.label}
+          </button>
+        ))}
+      </div>
+      <span className="df-hint">{matchedMode ? 'Row by row: entry ⇄ bank line' : esMode ? 'Same reference · different amount' : 'Click an entry to find its match'}</span>
+    </div>
+  )
+
   const bankPanel = (
-    <section key="bank" className={`compare-box desk-panel face-${matchedMode ? 'matched' : 'mismatched'} ${dragging === 'bank' ? 'is-dragging' : ''} ${dragging && dragging !== 'bank' ? 'can-drop' : ''}`} aria-label="Bank statement" {...panelDrop('bank')}>
-      <div className="compare-box-head">
-        <span><Icon name="bank" size={18} /> Bank statement <em className={`face-tag ${matchedMode ? 'ok' : 'bad'}`}>{face}</em></span>
-        <div className="compare-head-actions">
-          <button type="button" className="link-btn" onClick={() => setView('bank')}>Open full page</button>
-          {handle('bank')}
-        </div>
-      </div>
-      <div className="cmp-sources" role="group" aria-label="Bank statement to show">
-        {BANK_SOURCES.map(s => <button key={s.key} type="button" className={bankSource === s.key ? 'active' : ''} aria-pressed={bankSource === s.key} onClick={() => setBankSource(s.key)}>{s.label}</button>)}
-      </div>
-      {toolbar('bank')}
+    <section key="bank" className={`compare-box desk-panel face-${faceKey}`} aria-label="Bank statement">
       {bank.error && <div className="notice warn slim">{bank.error}</div>}
-      <DeskTable ref={bankTable} id={`bank-${matchedMode ? 'm' : 'o'}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
-        rowKey={r => r.key} rowTone={() => (matchedMode ? 'ok' : 'bad')} marks={marks.bank} dim={!matchedMode && Boolean(sel)} paired={matchedMode}
+      <DeskTable ref={bankTable} id={`bank-${faceKey}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
+        rowKey={r => r.key} rowTone={() => (matchedMode ? 'ok' : esMode ? 'warn' : 'bad')} marks={marks.bank} dim={!paired && Boolean(sel)} paired={paired}
         onRowClick={click('bank')} focusKey={focus.bank} onScroll={syncFrom('bank')} loading={bank.loading}
-        rowTip={r => [`${niceDate(r.date)} · ${formatAmount(r.amount)}`, [r.remarks, r.chq && `Chq ${r.chq}`, r.collection && `Collection ${r.collection}`, r.stub && 'This line is outside the selected dates'].filter(Boolean).join('\n'), matchedMode ? 'ok' : 'bad']}
-        emptyText={matchedMode ? 'No matched pairs for these dates.' : 'Every bank line of these dates is matched.'} />
+        rowTip={r => [`${niceDate(r.date)} · ${formatAmount(r.amount)}`, [r.remarks, r.chq && `Chq ${r.chq}`, r.collection && `Collection ${r.collection}`, r.stub && 'This line is outside the selected dates'].filter(Boolean).join('\n'), matchedMode ? 'ok' : esMode ? 'warn' : 'bad']}
+        emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every bank line of these dates is matched.'} />
     </section>
   )
   const bookPanel = (
-    <section key="books" className={`compare-box desk-panel face-${matchedMode ? 'matched' : 'mismatched'} ${dragging === 'books' ? 'is-dragging' : ''} ${dragging && dragging !== 'books' ? 'can-drop' : ''}`} aria-label={`${face} book entries`} {...panelDrop('books')}>
-      <div className="compare-box-head">
-        <span><Icon name="layers" size={18} /> Books <em className={`face-tag ${matchedMode ? 'ok' : 'bad'}`}>{face}</em></span>
-        <div className="compare-head-actions">{handle('books')}</div>
-      </div>
-      <div className="cmp-sources" role="group" aria-label="Book entries to show">
-        {bookSources.map(s => <button key={s.key} type="button" className={bookSource === s.key ? 'active' : ''} aria-pressed={bookSource === s.key} onClick={() => setBookSource(s.key)}>{s.label}<span>{s.count.toLocaleString('en-IN')}</span></button>)}
-      </div>
-      {toolbar('books')}
-      <DeskTable ref={bookTable} id={`books-${matchedMode ? 'm' : 'o'}`} columns={kCols} rows={bookShown} {...sortFor('books')}
-        rowKey={r => r.key} rowTone={r => (r.reversed ? 'reversed' : r.tone)} marks={marks.books} dim={!matchedMode && Boolean(sel)} paired={matchedMode}
+    <section key="books" className={`compare-box desk-panel face-${faceKey}`} aria-label={`${face} book entries`}>
+      <DeskTable ref={bookTable} id={`books-${faceKey}`} columns={kCols} rows={bookShown} {...sortFor('books')}
+        rowKey={r => r.key} rowTone={r => (r.reversed ? 'reversed' : esMode ? 'warn' : r.tone)} marks={marks.books} dim={!paired && Boolean(sel)} paired={paired}
         onRowClick={click('books')} focusKey={focus.books} onScroll={syncFrom('books')} loading={books.loading}
-        rowTip={r => [`${sourceOf(r.source).label} · ${r.status || face}`, matchedMode ? [r.link?.how, r.link?.uid && `Match id ${r.link.uid}`, r.link?.note].filter(Boolean).join('\n') : r.reason, r.tone]}
-        emptyText={matchedMode ? 'No matched pairs for these dates.' : 'Every book entry of these dates is matched.'} />
+        rowTip={r => [`${sourceOf(r.source).label} · ${esMode ? face : r.status || face}`, matchedMode ? [r.link?.how, r.link?.uid && `Match id ${r.link.uid}`, r.link?.note].filter(Boolean).join('\n') : r.reason, esMode ? 'warn' : r.tone]}
+        emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every book entry of these dates is matched.'} />
     </section>
   )
+  const columnsStyle = { gridTemplateColumns: `minmax(0, ${split}fr) 14px minmax(0, ${100 - split}fr)` }
 
   return (
-    <div className={`match-desk ${matchedMode ? 'face-matched' : 'face-mismatched'} ${(!matchedMode && (sel || revSel)) || activePair ? 'has-dock' : ''}`}>
-      <div className="desk-guide" aria-live="polite">
-        <span className="dg-icon"><ReverseIcon size={16} /></span>
-        {matchedMode
-          ? <span><b>Matched pairs.</b> Row by row: each bank line on one side and the book entry it settled on the other. Click a pair to see how it matched.</span>
-          : <ol>
-              <li className={sel ? 'done' : 'now'}>Click an entry on either side</li>
-              <li className={sel && counterpart ? 'done' : sel ? 'now' : ''}>Check its closest match, highlighted on the other side</li>
-              <li className={sel && counterpart ? 'now' : ''}>Match <kbd>Enter</kbd> · skip <kbd>←</kbd><kbd>→</kbd> · clear <kbd>Esc</kbd></li>
-            </ol>}
+    <div className={`match-desk face-${faceKey} ${(!matchedMode && (sel || revSel)) || activePair ? 'has-dock' : ''}`}>
+      <div className="desk-filters" style={{ gridTemplateColumns: `minmax(0, ${split}fr) auto minmax(0, ${100 - split}fr)` }}>
+        {filters('books')}
+        {faceSwitch}
+        {filters('bank')}
       </div>
 
-      <div className="desk-grid" ref={gridRef} style={{ gridTemplateColumns: `minmax(0, ${split}fr) 14px minmax(0, ${100 - split}fr)` }}>
-        {swapped ? bookPanel : bankPanel}
+      <div className="desk-grid" ref={gridRef} style={columnsStyle}>
+        {bookPanel}
         <div className="cmp-divider" role="separator" aria-orientation="vertical" aria-label="Resize the two tables" tabIndex={0}
           title="Drag to resize · double-click for equal size" onPointerDown={startDivider}
           onDoubleClick={() => { setSplit(50); try { window.localStorage.setItem(SPLIT_KEY, '50') } catch { /* ignore */ } }}
           onKeyDown={e => { if (e.key === 'ArrowLeft') setSplit(s => Math.max(30, s - 2)); if (e.key === 'ArrowRight') setSplit(s => Math.min(70, s + 2)) }}>
           <span />
         </div>
-        {swapped ? bankPanel : bookPanel}
+        {bankPanel}
       </div>
 
       {/* Dock: the pair under review */}
@@ -560,7 +617,7 @@ export default function MatchDesk() {
           <div className="md-card md-note-card"><span className="md-kicker">Journal</span>
             {revSel.reason.split('\n').map(line => <span key={line} className="md-sub">{line}</span>)}</div>
           <div className="md-side">
-            <ul className="md-checks"><li className="muted">The corrected entry is on the Matched face.</li></ul>
+            <ul className="md-checks"><li className="muted">The corrected entry is under Match.</li></ul>
             <div className="md-actions">
               <button type="button" className="md-clear" onClick={clear}>Close</button>
               {can.edit && <button type="button" className="md-unmatch" disabled={busy} onClick={() => doUnmatch(revSel.journalUid).then(() => setRevSel(null))}>{busy ? 'Undoing…' : 'Undo reversal'}</button>}

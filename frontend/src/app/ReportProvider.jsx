@@ -39,8 +39,9 @@ function initialFromUrl() {
     const view = q.get('view')
     return {
       date: validIso(date) ? date : todayIso(),
-      view: !fresh && NAV.some(n => n.key === view) ? view : 'upload',
-      compare: !fresh && NAV.some(n => n.key === q.get('compare') && !n.home) ? q.get('compare') : '',
+      // old links: the Mismatched page and the top-bar comparisons are the Compare module now
+      view: fresh ? 'upload' : view === 'mismatch' || q.get('compare') ? 'compare' : NAV.some(n => n.key === view) ? view : 'upload',
+      compare: '',
     }
   } catch { return { date: todayIso(), view: 'upload', compare: '' } }
 }
@@ -135,13 +136,13 @@ export function ReportProvider({ children }) {
     if (!NAV.some(n => n.key === key && !n.home)) return
     setPinned(list => (list.includes(key) ? list : [...list, key]))
     setCompareKey(key)
-    setViewState('mismatch')
+    setViewState('compare')
   }, [])
   const unpinModule = useCallback(key => {
     setPinned(list => list.filter(item => item !== key))
     setCompareKey(current => (current === key ? '' : current))
   }, [])
-  const openCompare = useCallback(key => { setViewState('mismatch'); setCompareKey(key) }, [])
+  const openCompare = useCallback(() => { setViewState('compare'); setCompareKey('') }, [])
   const [uploadLog, setUploadLog] = useState([]) // result of each dropped file: { id, name, status, message }
   // Upload tray: { items: [{ id, name, size, status, message, kind, detail }], phase: uploading | matching | done, open }
   const [uploadQueue, setUploadQueue] = useState({ items: [], phase: 'done', open: false })
@@ -586,7 +587,7 @@ export function ReportProvider({ children }) {
     const acrossText = acrossDates ? ` · ${acrossDates} carry forward ${acrossDates === 1 ? 'entry' : 'entries'} matched across dates` : ''
     setUploadQueue(prev => ({ ...prev, items: log, phase: 'done', matching: '', summary: `${describeBatch()} · ${orderedDays.map(day => formatDay(day, false)).join(', ')}${acrossText}`, days: orderedDays }))
     // After an upload the page shows what did not match the bank statement — refreshed once.
-    if (!compareKey) setViewState('mismatch')
+    if (!compareKey) setViewState('compare')
     if (orderedDays.length && !orderedDays.includes(dateRef.current)) changeDate(orderedDays[0])
     else await loadDate(dateRef.current, { silent: true })
     bumpData()
@@ -695,7 +696,7 @@ export function ReportProvider({ children }) {
         setMessage(`${options.auto ? `Rerun ran automatically for ${formatDay(runDay, false)} after the upload` : 'Rerun complete'}: ${n} ${n === 1 ? 'entry' : 'entries'} matched again (food collection ${nCollection}, receipt ${nCigarette}); ${leftCollection + leftCigarette} still in carry forward (food collection ${leftCollection}, receipt ${leftCigarette}).`)
       } else {
         setMessage(`Reconciliation completed and saved for ${formatDay(runDay, false)}.`)
-        if (!options.auto && !compareKey) setViewState('mismatch')
+        if (!options.auto && !compareKey) setViewState('compare')
       }
     } catch (err) {
       setError(err?.message || (isRerun ? 'Rerun failed' : 'Reconciliation failed'))

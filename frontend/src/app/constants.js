@@ -29,8 +29,10 @@ export const UPLOAD_TYPES = [
 
 // `admin: true` items are shown to admins only; `account` is reached from the sidebar footer.
 export const NAV = [
-  { key: 'mismatch', label: 'Mismatched Entries', icon: '!', home: true },
   { key: 'upload', label: 'Upload Files', icon: '↑' },
+  // Compare: books (left) against the bank statement (right), with the Mismatch / Match /
+  // Excess-Shortage switch between them. All the old Mismatched page work happens here.
+  { key: 'compare', label: 'Compare', icon: '⇄' },
   { key: 'carry', label: 'Carry Forward', icon: '↷' },
   // Books: every book file in one module (tabs: All, Food, Receipt, TMB / HDFC SOA, Tally). The file
   // views stay addressable (links, compare) and open Books on their tab.
@@ -40,7 +42,7 @@ export const NAV = [
   { key: 'tally', label: 'Tally', icon: '▤', hidden: true },
   { key: 'bank', label: 'Bank Statement', icon: '▦' },
   { key: 'remarks', label: 'Same Remarks', icon: '≋' },
-  // Entries matched by hand on the Mismatched page (a dot shows new ones), and the original entries
+  // Entries matched by hand on the Compare page (a dot shows new ones), and the original entries
   // replaced with "Create new entry" (kept, marked reviewed).
   { key: 'newmatch', label: 'Newly Matched', icon: '✓' },
   { key: 'reviewed', label: 'Reviewed Entries', icon: '↺' },

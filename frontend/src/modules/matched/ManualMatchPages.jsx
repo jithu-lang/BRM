@@ -7,7 +7,7 @@ import { formatDay, formatStamp } from '../../lib/dates'
 import { display, formatAmount, has, safeNumber } from '../../lib/format'
 import { useMatch } from '../matching/MatchContext'
 
-// Two read-outs of the matches made by hand on the Mismatched page:
+// Two read-outs of the matches made by hand on the Compare page:
 //  · Newly Matched — every manual match, newest first; the ones made since the module was last
 //    opened carry a "New" tag (and a dot on the module in the left rail).
 //  · Reviewed Entries — the original entries replaced with "Create new entry": they stay on record,
@@ -23,7 +23,7 @@ function UnmatchButton({ match }) {
   const [error, setError] = useState('')
   return (
     <button type="button" className="icon-btn entry-delete-btn" disabled={busy}
-      data-tip={error || 'Unmatch — the entry goes back to Mismatched'} aria-label={`Unmatch ${match.match_uid}`}
+      data-tip={error || 'Unmatch — the entry goes back to Mismatch'} aria-label={`Unmatch ${match.match_uid}`}
       onClick={async () => {
         setBusy(true); setError('')
         try { await removeMatch(match.match_uid) } catch (err) { setError(err?.message || 'Could not unmatch.') } finally { setBusy(false) }
@@ -78,7 +78,7 @@ export function NewlyMatchedPage() {
   return (
     <section className="panel register-panel">
       <ModuleHeader title="Newly matched" tag="All dates"
-        subtitle="Entries matched by hand on the Mismatched page, newest first. Matches made since you last opened this module are tagged New."
+        subtitle="Entries matched by hand on the Compare page, newest first. Matches made since you last opened this module are tagged New."
         chip={`${rows.length.toLocaleString('en-IN')} matched${fresh ? ` · ${fresh} new` : ''}`} />
       {manualError && <div className="notice error">{manualError}</div>}
       <DataTable columns={columns} rows={rows} csvName="newly_matched.csv" comparisonKey={r => r.match_uid}
@@ -121,7 +121,7 @@ export function ReviewedPage() {
   return (
     <section className="panel register-panel">
       <ModuleHeader title="Reviewed entries" tag="All dates"
-        subtitle="Original entries replaced with “Create new entry” on the Mismatched page. They stay on record, marked reversed with the note, beside the new entry that was matched."
+        subtitle="Original entries replaced with “Create new entry” on the Compare page. They stay on record, marked reversed with the note, beside the new entry that was matched."
         chip={`${rows.length.toLocaleString('en-IN')} reviewed`} />
       {manualError && <div className="notice error">{manualError}</div>}
       <DataTable columns={columns} rows={rows} csvName="reviewed_entries.csv" comparisonKey={r => r.match_uid}

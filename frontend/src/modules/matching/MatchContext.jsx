@@ -8,8 +8,10 @@ import { useReport } from '../../app/ReportProvider'
 const MatchCtx = createContext(null)
 const ENDPOINT = `${API_BASE}/api/bank-reconciliation/manual-matches`
 
+// 'mismatched' (default), 'matched' or 'shortage' (excess / shortage: same reference, other amount)
+const MODES = new Set(['mismatched', 'matched', 'shortage'])
 function modeFromUrl() {
-  try { return new URL(window.location.href).searchParams.get('pairs') === 'matched' ? 'matched' : 'mismatched' } catch { return 'mismatched' }
+  try { const pairs = new URL(window.location.href).searchParams.get('pairs'); return MODES.has(pairs) ? pairs : 'mismatched' } catch { return 'mismatched' }
 }
 
 export function MatchProvider({ children }) {
@@ -23,7 +25,7 @@ export function MatchProvider({ children }) {
     setModeState(next)
     try {
       const url = new URL(window.location.href)
-      if (next === 'matched') url.searchParams.set('pairs', 'matched'); else url.searchParams.delete('pairs')
+      if (next === 'matched' || next === 'shortage') url.searchParams.set('pairs', next); else url.searchParams.delete('pairs')
       window.history.replaceState(null, '', url)
     } catch { /* ignore */ }
   }, [])
