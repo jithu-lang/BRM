@@ -1418,3 +1418,175 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ui .desk-filters .cmp-sources::-webkit-scrollbar { display: none; }
 .ui .desk-filters .cmp-sources button { flex: 0 0 auto; }
 .ui .df-title { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(17, 21, 19, .06); color: var(--ink-2); }
+
+/* ── Top bar carries the page title, its date / location and (Compare) the face switch ── */
+.ui .topbar { gap: 18px; padding: 12px 24px; }
+.ui .topbar .brand-logo { width: 46px; height: 46px; }
+.ui .topbar-center { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ui .topbar-title { margin: 0 0 0 6px; padding-left: 18px; border-left: 1px solid rgba(17, 21, 19, .12); font-size: 26px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; color: var(--ink); }
+.ui .topbar-mid { flex: 1; display: flex; justify-content: center; min-width: 0; }
+.ui .topbar-date { position: relative; }
+.ui .topbar-date .table-date-pill { height: 40px; }
+.ui .topbar .report-range-popover { left: 0; right: auto; width: min(880px, 92vw); }
+.ui .top-actions { gap: 10px; }
+.ui .top-actions .round-btn { width: 42px; height: 42px; }
+.ui .top-actions .top-upload { height: 42px; padding: 0 18px; }
+.ui .top-location { height: 42px; padding: 0 12px; gap: 6px; border-radius: 999px; background: var(--white); box-shadow: var(--shadow-soft); }
+.ui .top-location select { min-width: 112px; font-size: 13px; }
+.ui .page { padding-top: 6px; }
+.ui .topbar .face-switch { padding: 4px; background: #eceee9; }
+.ui .topbar .face-switch button { height: 36px; padding: 0 16px; font-size: 13.5px; }
+@media (max-width: 1250px) {
+  .ui .topbar { grid-template-columns: auto 1fr auto; row-gap: 10px; }
+  .ui .topbar-center { grid-column: 1 / -1; grid-row: 2; }
+  .ui .topbar-title { margin-left: 0; padding-left: 0; border-left: 0; font-size: 22px; }
+}
+
+/* ── Compare: one line of filters above each table, split exactly like the tables ── */
+.ui .desk-filters { padding: 8px 0; background: transparent; box-shadow: none; border-radius: 0; align-items: center; column-gap: 0; }
+.ui .desk-filters .df-split { align-self: stretch; justify-self: center; width: 1px; background: rgba(17, 21, 19, .1); }
+.ui .desk-filters .df-side { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 0 6px; }
+.ui .desk-filters .df-bank { align-items: center; }
+.ui .df-group { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; padding: 3px 3px 3px 12px; border-radius: 999px; background: var(--white); box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .df-label { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding-right: 8px; margin-right: 2px; border-right: 1px solid rgba(17, 21, 19, .1); font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ui .desk-filters .cmp-sources { padding: 0; background: transparent; gap: 2px; }
+.ui .desk-filters .cmp-sources button { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.ui .desk-filters .cmp-sources button.active { background: var(--ink); }
+.ui .desk-filters .tool-cluster { margin-left: auto; padding: 2px; gap: 0; border-radius: 999px; background: var(--white); box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .desk-filters .tool-cluster .tool-icon-btn { width: 32px; min-width: 32px; height: 32px; }
+.ui .desk-filters .tool-cluster .tool-icon-btn + .tool-icon-btn { position: relative; }
+.ui .desk-filters .tool-cluster .tool-icon-btn + .tool-icon-btn::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: rgba(17, 21, 19, .1); }
+.ui .desk-filters .tool-cluster .search-toggle { box-shadow: none; height: 32px; width: 180px; flex-basis: 180px; }
+.ui .desk-filters .table-date-pill { box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .match-desk .desk-grid { height: calc(100vh - 196px); }
+.ui .match-desk { gap: 8px; }
+.ui .desk-filters { align-items: start; }
+.ui .desk-filters .df-side { flex-wrap: wrap; }
+.ui .desk-filters .df-group { flex: 0 1 auto; padding-left: 4px; }
+.ui .df-label { padding: 0 6px 0 4px; gap: 0; }
+.ui .df-label .df-label-text { display: none; }
+.ui .desk-filters .cmp-sources button { padding: 0 8px; gap: 5px; }
+.ui .desk-filters .cmp-sources button span { padding: 1px 6px; }
+.ui .desk-filters .df-side > .range-wrap, .ui .desk-filters .tool-cluster, .ui .desk-filters .search-count { flex: 0 0 auto; }
+.ui .df-actions { display: flex; flex: 1 0 auto; align-items: center; gap: 10px; min-width: 0; }
+.ui .df-actions .tool-cluster { margin-left: auto; }
+
+/* ── Compare, as sketched: Books tabs ⇄ Bank tabs, each side's date under its name, and the
+      Mismatch / Match / Excess-Shortage switch centred over the gap between the two tables ── */
+.ui .desk-filters { grid-template-rows: auto auto; row-gap: 8px; align-items: center; padding: 4px 0 0; }
+.ui .df-head { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 0 8px; }
+.ui .df-name { flex: 0 0 auto; font-size: 17px; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
+.ui .df-head .cmp-sources { padding: 3px; border-radius: 999px; background: var(--white); box-shadow: 0 1px 2px rgba(20, 40, 30, .08); flex-wrap: wrap; overflow: visible; }
+.ui .df-head .cmp-sources button { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.ui .df-head .cmp-sources button.active { background: var(--ink); color: #fff; }
+.ui .df-vs { position: relative; align-self: center; justify-self: center; width: 14px; height: 30px; }
+.ui .df-vs svg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px; box-sizing: content-box; border-radius: 50%; background: var(--white); color: var(--muted); box-shadow: 0 1px 3px rgba(20, 40, 30, .12); }
+.ui .df-tools { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px; flex-wrap: wrap; }
+.ui .df-tools .tool-cluster { margin-left: auto; padding: 2px; gap: 0; border-radius: 999px; background: var(--white); box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .df-tools .tool-cluster .tool-icon-btn { width: 32px; min-width: 32px; height: 32px; }
+.ui .df-tools .tool-cluster .search-toggle { box-shadow: none; height: 32px; width: 180px; flex-basis: 180px; }
+.ui .match-desk .desk-grid { position: relative; margin-top: 22px; height: calc(100vh - 230px); }
+.ui .desk-switch { position: absolute; top: 0; z-index: 6; transform: translate(-50%, -50%); }
+.ui .desk-switch .face-switch { padding: 4px; background: #eceee9; box-shadow: 0 2px 10px rgba(20, 40, 30, .14), inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.ui .desk-switch .face-switch button { height: 34px; padding: 0 16px; font-size: 13.5px; }
+.ui .match-desk .desk-panel { padding-top: 30px; }
+@media (max-width: 1250px) {
+  .ui .desk-filters { grid-template-columns: 1fr 14px 1fr !important; }
+  .ui .df-center { display: none; }
+}
+.ui .desk-filters .df-books { padding-right: 26px; }
+.ui .desk-filters .df-bank { padding-left: 26px; }
+
+/* ── Slim top bar (logo only) and an evenly sized Compare bar ── */
+.ui .brand-text { display: none; }
+.ui .topbar { padding: 10px 22px; gap: 14px; }
+.ui .topbar .brand-logo { width: 40px; height: 40px; border-radius: 10px; }
+.ui .topbar-title { margin-left: 0; font-size: 24px; }
+.ui .top-actions .round-btn, .ui .top-actions .top-upload, .ui .top-location { height: 40px; }
+.ui .top-actions .round-btn { width: 40px; }
+.ui .top-actions .account-btn, .ui .top-actions .avatar-btn { width: 40px; height: 40px; }
+
+.ui .desk-filters { row-gap: 6px; padding-top: 0; }
+.ui .df-head { gap: 10px; height: 36px; }
+.ui .df-name { font-size: 15px; min-width: 46px; }
+.ui .df-head .cmp-sources { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.ui .df-head .cmp-sources button { height: 30px; flex: 0 0 auto; }
+.ui .df-search { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.ui .df-search .tool-icon-btn { width: 34px; min-width: 34px; height: 34px; background: var(--white); box-shadow: 0 1px 2px rgba(20, 40, 30, .08); }
+.ui .df-search .search-toggle { height: 34px; width: 200px; flex-basis: 200px; }
+.ui .df-tools { padding-left: 8px; }
+.ui .desk-filters .df-bank.df-tools { padding-left: 26px; }
+.ui .df-tools .table-date-pill { height: 32px; }
+.ui .df-tools .table-date-pill button { height: 28px; }
+.ui .match-desk .desk-grid { height: calc(100vh - 190px); margin-top: 20px; }
+
+/* ── Upload: the top bar stays in place while the page scrolls; the tracker follows the global date ── */
+.ui .topbar { position: sticky; top: 0; z-index: 60; background: rgba(248, 249, 246, .96); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 1px 0 rgba(17, 21, 19, .06), 0 6px 16px -12px rgba(20, 40, 30, .25); }
+.ui .track-month { padding: 4px 12px; border-radius: 999px; background: #eef3ef; color: var(--ink); font-size: 13px; font-weight: 700; }
+
+/* ══ Compare header, as in the mock-up ══════════════════════════════════════════════════════════ */
+.ui .cmp-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; column-gap: 28px; row-gap: 18px; margin-bottom: 6px; }
+/* row 1: the two file pills and the wordmark */
+.ui .cmp-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 5px; border-radius: 999px; background: var(--white); box-shadow: 0 0 0 1px rgba(17, 21, 19, .07), 0 1px 3px rgba(20, 40, 30, .06); }
+.ui .cmp-tabs > button { flex: 1 1 0; min-width: 0; height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: none; transition: background-color .15s, color .15s; }
+.ui .cmp-tabs > button:hover:not(.active) { background: #f1f4f0; }
+.ui .cmp-tabs > button span { padding: 1px 8px; border-radius: 999px; background: #eef0ec; color: var(--ink-2); font-size: 12px; font-weight: 700; }
+.ui .cmp-tabs > button.active { background: #17453a; color: #fff; }
+.ui .cmp-tabs > button.active span { background: rgba(255, 255, 255, .16); color: #fff; }
+.ui .cmp-badge { display: inline-grid; place-items: center; flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%; background: #eff2ee; color: var(--ink-2); }
+.ui .cmp-wordmark { display: inline-flex; align-items: center; justify-self: center; font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.035em; color: var(--ink); user-select: none; }
+.ui .cmp-wordmark svg { width: .82em; height: .82em; margin: 0 .01em 0 .02em; fill: none; stroke: var(--brand-2); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+/* row 2: dates at the outer edges, tools towards the centre, the face switch in the middle */
+.ui .cmp-controls { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ui .cmp-gap { flex: 1 1 auto; }
+.ui .cmp-icons { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.ui .cmp-icons .tool-icon-btn { width: 40px; min-width: 40px; height: 40px; border-radius: 50%; background: var(--white); color: var(--ink-2); box-shadow: 0 0 0 1px rgba(17, 21, 19, .08), 0 1px 2px rgba(20, 40, 30, .06); }
+.ui .cmp-icons .tool-icon-btn:hover:not(:disabled) { background: #f3f6f2; }
+.ui .cmp-icons .search-toggle { height: 40px; width: 210px; flex-basis: 210px; box-shadow: 0 0 0 1px rgba(17, 21, 19, .08); }
+.ui .cmp-center { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ui .cmp-center .face-switch { padding: 5px; border-radius: 999px; background: #eceee9; box-shadow: none; }
+.ui .cmp-center .face-switch button { height: 38px; padding: 0 20px; font-size: 15px; font-weight: 600; }
+.ui .cmp-center .face-switch button.active { box-shadow: 0 1px 3px rgba(20, 40, 30, .14); }
+.ui .cmp-center .face-switch .fs-bad.active { background: var(--white); color: #a8322a; }
+.ui .cmp-center .face-switch .fs-ok.active { background: var(--white); color: #1f6b43; }
+.ui .cmp-center .face-switch .fs-warn.active { background: var(--white); color: #8a5a12; }
+.ui .cmp-center .face-switch .fs-ok:not(.active) .fs-dot { background: #1f6b43; }
+.ui .cmp-hint { font-size: 13px; color: var(--muted); white-space: nowrap; }
+/* the date: ‹ 01 Nov – 30 Nov 2026 › in its own outlined pill, Today beside it */
+.ui .cmp-head .table-date-pill.split-today { height: auto; padding: 0; gap: 12px; background: transparent; box-shadow: none; }
+.ui .cmp-head .table-date-main { display: inline-flex; align-items: center; gap: 2px; height: 40px; padding: 0 10px; border-radius: 999px; background: var(--white); box-shadow: 0 0 0 1px rgba(17, 21, 19, .1); }
+.ui .cmp-head .table-date-main button { height: 34px; background: transparent; color: #17453a; font-size: 15px; font-weight: 700; box-shadow: none; }
+.ui .cmp-head .table-date-main .table-date-step { width: 22px; font-size: 18px; color: #17453a; }
+.ui .cmp-head .table-date-main .table-date-current svg { display: none; }
+.ui .cmp-head .table-date-main .table-date-current { padding: 0 4px; }
+.ui .cmp-head .table-date-today { height: 40px; padding: 0 18px; border-radius: 999px; background: #eceee9; color: var(--muted); font-size: 15px; font-weight: 600; }
+.ui .cmp-head .table-date-today:not(:disabled):hover { background: #e2e5df; color: var(--ink); }
+.ui .cmp-head .table-date-today:disabled { opacity: .8; }
+/* the tables under it: header row without dividers, mismatched book rows with a red edge, bank rows plain */
+.ui .match-desk .desk-grid { margin-top: 0; height: calc(100vh - 250px); }
+.ui .match-desk .desk-panel { padding-top: 14px; }
+.ui .match-desk .desk-table thead th { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.ui .match-desk .desk-table thead .th-sort { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.ui .match-desk .desk-table thead .th-sort:not(.active) i, .ui .match-desk .desk-table thead .col-grip { opacity: 0; transition: opacity .12s; }
+.ui .match-desk .desk-table thead th:hover .th-sort i, .ui .match-desk .desk-table thead th:hover .col-grip { opacity: 1; }
+.ui .match-desk.face-mismatched .desk-panel[aria-label="Bank statement"] .desk-table tbody tr.tone-bad td:first-child { box-shadow: inset 4px 0 0 #e7e9e5; }
+.ui .match-desk .desk-table tbody td { font-size: 14px; }
+@media (max-width: 1350px) {
+  .ui .cmp-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ui .cmp-wordmark { grid-column: 1 / -1; grid-row: 1; justify-self: start; font-size: 30px; }
+  .ui .cmp-center { grid-column: 1 / -1; grid-row: 2; }
+  .ui .cmp-tabs > button { flex: 1 1 auto; font-size: 13px; padding: 0 8px; }
+}
+.ui .cmp-head { display: flex; flex-direction: column; gap: 18px; }
+.ui .cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 28px; }
+.ui .cmp-head .desk-tools .table-date-pill.split-today .table-date-today { height: 40px; padding: 0 18px; font-size: 15px; }
+.ui .match-desk .desk-table thead .th-sort i { visibility: hidden; }
+.ui .match-desk .desk-table thead th:hover .th-sort i, .ui .match-desk .desk-table thead .th-sort.active i { visibility: visible; }
+@media (max-width: 1350px) {
+  .ui .cmp-row-tabs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 12px; }
+  .ui .cmp-row-tabs .cmp-wordmark { grid-column: 1 / -1; grid-row: 1; justify-self: center; }
+  .ui .cmp-row-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 12px; }
+  .ui .cmp-row-controls .cmp-center { grid-column: 1 / -1; grid-row: 1; }
+}
+.ui .cmp-head { align-items: stretch; }
+.ui .cmp-tabs > button.active { padding: 0 16px; }

@@ -6,6 +6,7 @@ import { DateRangeButton } from '../../components/GlobalBar'
 import { EntryDeleteButton, EntryEditButton, canDeleteTarget, deleteTargetOf, editTargetOf } from '../../components/EditEntryDialog'
 import Icon, { ToolButton } from '../../components/Icons'
 import SearchToggle from '../../components/SearchToggle'
+import FaceSwitch from './FaceSwitch'
 import { formatAmount, formatPlain, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import { SOURCES, sourceOf } from '../mismatch/entries'
@@ -27,8 +28,8 @@ import { useSessionState, useTableDays } from '../../lib/useSessionState'
 //  tables scroll together. Click a pair to see why it matched; manual pairs can be unmatched.
 
 const BANK_SOURCES = [{ key: 'bank_statement', label: 'Bank statement' }, { key: 'tmb', label: 'TMB' }, { key: 'hdfc', label: 'HDFC' }, { key: 'same_remarks', label: 'Same remarks' }]
-const niceDate = value => { const iso = isoOf(value); return iso ? formatDay(iso, false) : (value || '—') }
 const daysLabel = days => (days.length > 1 ? `${days[0]}_to_${days[days.length - 1]}` : days[0] || 'all')
+const niceDate = value => { const iso = isoOf(value); return iso ? formatDay(iso, false) : (value || '—') }
 const SPLIT_KEY = 'brm-desk-split'
 const readSplit = () => { try { return Math.min(70, Math.max(30, Number(window.localStorage.getItem(SPLIT_KEY)) || 50)) } catch { return 50 } }
 
@@ -176,7 +177,7 @@ const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export default function MatchDesk() {
   const { can } = useAuth()
   const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow, deleteEntry, deletingEntry } = useReport()
-  const { mode, setMode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
+  const { mode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
   const matchedMode = mode === 'matched'
   const esMode = mode === 'shortage'
   const paired = matchedMode || esMode // row n on the left goes with row n on the right
@@ -485,8 +486,10 @@ export default function MatchDesk() {
   const face = matchedMode ? 'Matched' : esMode ? 'Excess / Shortage' : 'Mismatched'
   const faceKey = matchedMode ? 'matched' : esMode ? 'shortage' : 'mismatched'
 
-  // One side's filters: its tabs, then its date and search / print / export, above its table.
-  const filters = side => {
+  // Header, as in the Compare mock-up:
+  //   [◇ All · Food · Receipt · Tally]      C⟳mpare      [Bank statement · TMB · HDFC · Same remarks 🏛]
+  //   ‹ dates › Today        🔍 🖶 ⇩   Mismatch · Match · Excess/Shortage   🔍 🖶 ⇩        ‹ dates › Today
+  const sideParts = side => {
     const isBank = side === 'bank'
     const days = isBank ? effBankDays : bookDays
     const setDays = isBank && !matchedMode ? setBankDays : setBookDays
@@ -494,51 +497,35 @@ export default function MatchDesk() {
     const cols = isBank ? bCols : kCols
     const title = isBank ? `${face} bank lines` : `${face} book entries`
     const query = isBank ? bankQuery : bookQuery
+    const badge = <span className="cmp-badge" aria-hidden="true"><Icon name={isBank ? 'bank' : 'layers'} size={17} /></span>
     const tabs = isBank
       ? BANK_SOURCES.map(s => <button key={s.key} type="button" className={bankSource === s.key ? 'active' : ''} aria-pressed={bankSource === s.key} onClick={() => setBankSource(s.key)}>{s.label}</button>)
       : bookSources.map(s => <button key={s.key} type="button" className={bookSource === s.key ? 'active' : ''} aria-pressed={bookSource === s.key} onClick={() => setBookSource(s.key)}>{s.label}<span>{s.count.toLocaleString('en-IN')}</span></button>)
-    return (
-      <div className={`df-side df-${side}`}>
-        <div className="df-row df-tabs">
-          <span className="df-title" data-tip={isBank ? 'Bank statement (right table)' : 'Books (left table)'} aria-label={isBank ? 'Bank statement' : 'Books'}><Icon name={isBank ? 'bank' : 'layers'} size={17} /></span>
-          <div className="cmp-sources" role="group" aria-label={isBank ? 'Bank statement to show' : 'Book entries to show'}>{tabs}</div>
-        </div>
-        <div className="df-row desk-tools">
-          {isBank && <span className="tool-icons">
-            <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
-            <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
-            <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${bankSource}_${faceKey}_${daysLabel(days)}.csv`)} />
-          </span>}
-          {isBank && query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
-          <DateRangeButton singlePill calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
-          {!isBank && query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
-          {!isBank && <span className="tool-icons">
-            <SearchToggle value={query} onChange={setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
-            <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
-            <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `books_${faceKey}_${daysLabel(days)}.csv`)} />
-          </span>}
-        </div>
-      </div>
+    const date = <DateRangeButton singlePill splitToday calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
+    const tools = (
+      <span className="cmp-icons">
+        {query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
+        <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+        <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
+        <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${faceKey}_${daysLabel(days)}.csv`)} />
+      </span>
     )
+    return {
+      tabs: (
+        <div className={`cmp-tabs cmp-${side}`} role="group" aria-label={isBank ? 'Bank statement to show' : 'Book entries to show'}>
+          {!isBank && badge}{tabs}{isBank && badge}
+        </div>
+      ),
+      controls: (
+        <div className={`cmp-controls desk-tools cmp-${side}`}>
+          {isBank ? <>{tools}<span className="cmp-gap" />{date}</> : <>{date}<span className="cmp-gap" />{tools}</>}
+        </div>
+      ),
+    }
   }
-
-  const FACES = [
-    { key: 'mismatched', label: 'Mismatch', tone: 'bad' },
-    { key: 'matched', label: 'Match', tone: 'ok' },
-    { key: 'shortage', label: 'Excess / Shortage', tone: 'warn' },
-  ]
-  const faceSwitch = (
-    <div className="df-center">
-      <div className="face-switch" role="tablist" aria-label="Show">
-        {FACES.map(f => (
-          <button key={f.key} type="button" role="tab" aria-selected={faceKey === f.key} className={`fs-${f.tone} ${faceKey === f.key ? 'active' : ''}`} onClick={() => setMode(f.key)}>
-            <i className="fs-dot" />{f.label}
-          </button>
-        ))}
-      </div>
-      <span className="df-hint">{matchedMode ? 'Row by row: entry ⇄ bank line' : esMode ? 'Same reference · different amount' : 'Click an entry to find its match'}</span>
-    </div>
-  )
+  const booksBar = sideParts('books')
+  const bankBar = sideParts('bank')
+  const hint = matchedMode ? 'Click a pair to see how it matched' : esMode ? 'Same reference, different amount — click a pair to check it' : 'Click an entry to find its match'
 
   const bankPanel = (
     <section key="bank" className={`compare-box desk-panel face-${faceKey}`} aria-label="Bank statement">
@@ -563,10 +550,17 @@ export default function MatchDesk() {
 
   return (
     <div className={`match-desk face-${faceKey} ${(!matchedMode && (sel || revSel)) || activePair ? 'has-dock' : ''}`}>
-      <div className="desk-filters" style={{ gridTemplateColumns: `minmax(0, ${split}fr) auto minmax(0, ${100 - split}fr)` }}>
-        {filters('books')}
-        {faceSwitch}
-        {filters('bank')}
+      <div className="cmp-head">
+        <div className="cmp-row cmp-row-tabs">
+          {booksBar.tabs}
+          <div className="cmp-wordmark" aria-label="Compare">C<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5A8 8 0 0 0 5.6 7" /><path d="M5 3.5V7.5h4" /><path d="M4.5 14.5A8 8 0 0 0 18.4 17" /><path d="M19 20.5v-4h-4" /></svg>mpare</div>
+          {bankBar.tabs}
+        </div>
+        <div className="cmp-row cmp-row-controls">
+          {booksBar.controls}
+          <div className="cmp-center"><FaceSwitch /><span className="cmp-hint">{hint}</span></div>
+          {bankBar.controls}
+        </div>
       </div>
 
       <div className="desk-grid" ref={gridRef} style={columnsStyle}>

@@ -67,7 +67,7 @@ export default function GlobalBar({ showDates = true, dateControl = null, minima
 // ---- Date range -----------------------------------------------------------------------------
 // calendarStrip: the popover is a month strip of days (tap or drag a range, month menus) instead of
 // the From–To / Pick dates panel.
-export function DateRangeButton({ singlePill = false, calendarStrip = false, datesValue, onDatesChange, loading: controlLoading }) {
+export function DateRangeButton({ singlePill = false, calendarStrip = false, splitToday = false, datesValue, onDatesChange, loading: controlLoading }) {
   const report = useReport()
   const { dates } = report
   const controlled = Array.isArray(datesValue) && typeof onDatesChange === 'function'
@@ -123,12 +123,15 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, dat
   return (
     <div className={`range-wrap${calendarStrip ? ' range-wrap-strip' : ''}`} ref={boxRef}>
       {singlePill ? (
-        <div className="table-date-pill" role="group" aria-label="Filter by date">
-          <button type="button" className="table-date-step" aria-label="Previous date" onClick={() => changeDate(shiftDay(reportDate, -1))}>‹</button>
-          <button type="button" className={`table-date-current ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="dialog" aria-expanded={open}>
-            <Icon name="calendar" size={15} /> {rangeLoading ? 'Loading dates…' : rangeActive ? label : formatDay(reportDate, false)}
-          </button>
-          <button type="button" className="table-date-step" aria-label="Next date" onClick={() => changeDate(shiftDay(reportDate, 1))}>›</button>
+        <div className={`table-date-pill${splitToday ? ' split-today' : ''}`} role="group" aria-label="Filter by date">
+          {/* splitToday: the ‹ date › part in its own pill, Today beside it (Compare) */}
+          <span className="table-date-main">
+            <button type="button" className="table-date-step" aria-label="Previous date" onClick={() => changeDate(shiftDay(reportDate, -1))}>‹</button>
+            <button type="button" className={`table-date-current ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="dialog" aria-expanded={open}>
+              <Icon name="calendar" size={15} /> {rangeLoading ? 'Loading dates…' : rangeActive ? label : formatDay(reportDate, false)}
+            </button>
+            <button type="button" className="table-date-step" aria-label="Next date" onClick={() => changeDate(shiftDay(reportDate, 1))}>›</button>
+          </span>
           <button type="button" className="table-date-today" disabled={reportDate === todayIso() && !rangeActive} onClick={() => changeDate(todayIso())}>Today</button>
         </div>
       ) : (

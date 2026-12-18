@@ -4,7 +4,6 @@ import { useAuth } from '../../auth/AuthProvider'
 import { API_BASE, apiFetch } from '../../api/client'
 import { FILE_ROLES } from '../../app/constants'
 import { formatDay } from '../../lib/dates'
-import MonthDropdown from '../../components/MonthDropdown'
 
 const NO_UPLOAD_COLOR = '#E5E9E7'
 
@@ -164,14 +163,12 @@ export default function UploadTracker({ onDateSelect }) {
   const waitingFor = FILE_ROLES.filter(role => role.key !== 'bank_statement' && !uploadedFiles[role.key]).map(role => role.label)
   if (!uploadedFiles.bank_statement) waitingFor.unshift('TMB or HDFC Bank Statement')
 
-  const [pickedMonth, setPickedMonth] = useState(null) // 'YYYY-MM'; null = follow the selected report date
   const [focusTick, setFocusTick] = useState(0)
   const [track, setTrack] = useState({ roles: [], days: [], loading: true, failed: false })
 
-  const month = pickedMonth || (reportDate || todayIso()).slice(0, 7)
+  const month = (reportDate || todayIso()).slice(0, 7) // the month of the global date
   const [year, mon] = month.split('-').map(Number)
 
-  useEffect(() => { setPickedMonth(null) }, [reportDate])
 
   const lastFetch = useRef(0)
   // Coming back to the tab refreshes at most once every 30 s (the read rate limit is shared with the whole page).
@@ -202,10 +199,6 @@ export default function UploadTracker({ onDateSelect }) {
   const { days } = track
   const roles = RING_KEYS.map(key => ({ key, label: ROLE_NAMES[key] }))
   const nowIso = todayIso()
-  const thisYear = new Date().getFullYear()
-  const years = []
-  for (let y = Math.min(thisYear - 5, year); y <= Math.max(thisYear + 1, year); y += 1) years.push(y)
-  const go = (y, m) => { const d = new Date(y, m - 1, 1); setPickedMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`) }
 
   return (
     <section className="dash-track" aria-label="Upload tracker" {...dropHandlers}>
@@ -214,13 +207,9 @@ export default function UploadTracker({ onDateSelect }) {
       <div className="track-top">
         <div className="track-title">
           <h2>Upload tracker</h2>
-          <button type="button" className="track-btn" onClick={() => go(year, mon - 1)} aria-label="Previous month">‹</button>
-          <MonthDropdown month={mon} onChange={month => go(year, month)} />
-          <select className="track-select" value={year} onChange={e => go(Number(e.target.value), mon)} aria-label="Year">
-            {years.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
+          {/* the month of the date chosen at the top: change the date there */}
+          <span className="track-month">{new Date(year, mon - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
           {location && <span className="track-location" title="Change it in the location bar at the top">📍 {location}</span>}
-          <button type="button" className="track-btn" onClick={() => go(year, mon + 1)} aria-label="Next month">›</button>
         </div>
         <div className="track-upload">
           {can.edit && <>

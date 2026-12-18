@@ -196,8 +196,23 @@ function Shell() {
             <span>Bank Reconciliation</span>
           </span>
         </button>
-        <span className="topbar-spacer" />
+        {/* Page title and its date: in the top bar, so the page itself starts with its content. */}
+        <div className="topbar-center">
+          {/* Compare needs no title: its Books ⇄ Bank bar says what it is */}
+          {view !== 'compare' && <h1 className="topbar-title">{BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>}
+          {!adminView && view !== 'compare' && <div className="topbar-date"><DateRangeButton singlePill /></div>}
+        </div>
         <div className="top-actions">
+          {!adminView && locations.length > 0 && (
+            <label className={`pill-select location-pill top-location ${selectedLocation ? 'active' : ''}`} data-tip="Location">
+              <Icon name="pin" size={16} />
+              <select value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)} aria-label="Location">
+                <option value="">All locations</option>
+                {locations.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+              <Icon name="chevron" size={15} className="pill-caret" />
+            </label>
+          )}
           {can.edit && <TopUpload />}
           <button type="button" className="round-btn" aria-label="Search this page (Ctrl+F)" title="Search (Ctrl+F)" onClick={openFind}><Icon name="search" /></button>
           <Notifications uploadedCount={uploadedCount} effectiveEdits={effectiveEdits} message={message} error={error} setView={setView} />
@@ -225,27 +240,6 @@ function Shell() {
         </aside>
 
       <main className="page">
-        <header className="header simple-header">
-          <div className="header-copy">
-            <h1>{BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
-          </div>
-          {!adminView && (
-            <div className="header-right">
-              {/* Compare has a date filter above each of its two tables instead */}
-              {view !== 'compare' && <DateRangeButton singlePill />}
-              {locations.length > 0 && (
-                <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
-                  <Icon name="pin" size={17} />
-                  <select value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)} aria-label="Location">
-                    <option value="">All locations</option>
-                    {locations.map(name => <option key={name} value={name}>{name}</option>)}
-                  </select>
-                  <Icon name="chevron" size={16} className="pill-caret" />
-                </label>
-              )}
-            </div>
-          )}
-        </header>
         <GlobalBar minimal />
 
         {!rangeActive && reportStale && dateScoped && !uploading && !busy && view !== 'compare' && <div className="notice warn slim">The files changed since this report was built — it rebuilds automatically.</div>}

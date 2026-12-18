@@ -509,6 +509,8 @@ export default function UploadPage() {
   const {
     reportDate,
     changeDate,
+    rangeActive,
+    rangeDates,
     uploading,
     deletingUpload,
     busy,
@@ -528,8 +530,6 @@ export default function UploadPage() {
   const [historyLoading, setHistoryLoading] = useState(true)
   const [historyError, setHistoryError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
   const [preview, setPreview] = useState(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState('')
@@ -631,16 +631,9 @@ export default function UploadPage() {
     return Boolean(result)
   }
 
-  // Apply one shared date range to both uploaded-file history panels.
-  const filteredHistory = history.filter(item => {
-    const date = String(item.date || '').slice(0, 10)
-    if (fromDate && date < fromDate) return false
-    if (toDate && date > toDate) return false
-    return true
-  })
-
-  const showingDateCount = new Set(filteredHistory.map(item => String(item.date || '').slice(0, 10))).size
-  const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate)
+  // The page follows the global date in the top bar: one date, or its From – To range.
+  const shownDays = useMemo(() => new Set(rangeActive && rangeDates.length ? rangeDates : [reportDate]), [rangeActive, rangeDates, reportDate])
+  const filteredHistory = history.filter(item => shownDays.has(String(item.date || '').slice(0, 10)))
 
   const collectionRoles = useMemo(() => [
     ...FILE_ROLES.filter(role => ['collection_sheet', 'cig_receipt_sheet'].includes(role.key)),
@@ -652,7 +645,7 @@ export default function UploadPage() {
   ], [])
 
   const tableProps = {
-    history: invalidDateRange ? [] : filteredHistory,
+    history: filteredHistory,
     loading: historyLoading,
     selectedDate: reportDate,
     onView: handleViewHistoryFile,
@@ -674,32 +667,14 @@ export default function UploadPage() {
       <section ref={historySectionRef} className="panel uploaded-history-section">
         <div className="section-heading">
           <div>
-            <h2>Uploaded files by date</h2>
+            <h2>Uploaded files</h2>
             <p className="helper">
-              View the uploaded files and matched entry counts for every report date. Tick files to download or delete several at once.
+              Files of the date chosen at the top{rangeActive ? ' (every date of the range)' : ''}, with matched entry counts. Tick files to download or delete several at once.
             </p>
           </div>
           <button type="button" className="secondary history-refresh" onClick={() => { refreshDates(); setReloadTick(t => t + 1) }}>
             Refresh
           </button>
-        </div>
-
-        <div className="upload-history-filter" aria-label="Filter uploaded files by date">
-          <strong className="upload-history-filter-title">Filter reports by date</strong>
-          <label className="upload-history-date-field">
-            <span>From</span>
-            <input type="date" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} />
-          </label>
-          <label className="upload-history-date-field">
-            <span>To</span>
-            <input type="date" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} />
-          </label>
-          <button type="button" className="upload-history-clear" onClick={() => { setFromDate(''); setToDate('') }} disabled={!fromDate && !toDate}>
-            Clear
-          </button>
-          <span className="upload-history-count">
-            {invalidDateRange ? 'Choose a valid date range' : `Showing ${showingDateCount} report ${showingDateCount === 1 ? 'date' : 'dates'}`}
-          </span>
         </div>
 
         {historyError && <div className="notice error upload-history-action-error">{historyError}</div>}
