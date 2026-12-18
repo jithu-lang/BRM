@@ -1,8 +1,8 @@
-import { useRecordNavigation } from '../matching/RecordNavigation'
-import { EntryEditButton } from '../../components/EditEntryDialog'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { API_BASE, apiFetch, parseResponse, describeError } from '../../api/client'
 import { useReport } from '../../app/ReportProvider'
+import { EntryEditButton } from '../../components/EditEntryDialog'
+import { useSessionState } from '../../lib/useSessionState'
 import { useAuth } from '../../auth/AuthProvider'
 import ModuleHeader from '../../components/ModuleHeader'
 import DataTable from '../../components/DataTable'
@@ -56,9 +56,11 @@ const CSV = [
 ]
 
 export default function TallyPage() {
-  const { dataVersion } = useReport()
+  const { dataVersion, reportDate, rangeActive, rangeDates } = useReport()
+  // Rows of the page's date(s) from the global calendar (voucher date), or the whole workbook.
+  const [wholeWorkbook, setWholeWorkbook] = useSessionState('brm-tally-whole', false)
+  const pageDays = rangeActive ? rangeDates : [reportDate]
   const { can } = useAuth()
-  const comparisonTarget = useRecordNavigation()?.target
 
   const [uploads, setUploads] = useState([])
   const [selectedUploadId, setSelectedUploadId] = useState('')
@@ -73,6 +75,9 @@ export default function TallyPage() {
     error: '',
   })
   const [matchesVersion, setMatchesVersion] = useState(0)
+  const dayKey = pageDays.join(',')
+  const shownRows = useMemo(() => (wholeWorkbook ? matches.rows
+    : matches.rows.filter(row => dayKey.split(',').includes(String(row.voucher_date || '').slice(0, 10)))), [matches.rows, wholeWorkbook, dayKey])
 
   const [editingRow, setEditingRow] = useState(null)
   const [chequeDraft, setChequeDraft] = useState('')
@@ -125,16 +130,6 @@ export default function TallyPage() {
 
   const activeSheetIndex = activeSheet ? sheets.indexOf(activeSheet) : -1
 
-  useEffect(() => {
-    const key = comparisonTarget?.key.split(':')
-    if (key?.[0] !== 'tally') return
-    const upload = uploads.find(item => String(item.id) === key[1])
-    const sheet = upload?.sheets?.[Number(key[2])]
-    if (!sheet) return
-    setSelectedUploadId(String(upload.id))
-    setSelectedSheet(sheet.sheet_name)
-  }, [comparisonTarget, uploads])
-
   // Fetch the latest matching results for the selected workbook sheet.
   useEffect(() => {
     if (!selectedUpload || !activeSheet) {
@@ -173,7 +168,6 @@ export default function TallyPage() {
         if (alive) {
           setMatches({
             rows: data.rows || [],
-            recordPrefix: `tally:${selectedUpload.id}:${activeSheetIndex}`,
             summary: data.summary || null,
             loading: false,
             error: '',
@@ -194,7 +188,7 @@ export default function TallyPage() {
     return () => {
       alive = false
     }
-  }, [selectedUpload, activeSheet, activeSheetIndex, dataVersion, matchesVersion])
+  }, [selectedUpload, activeSheet, dataVersion, matchesVersion])
 
   function handleEdit(row) {
     setError('')
@@ -452,25 +446,29 @@ export default function TallyPage() {
             <div className="notice error">{matches.error}</div>
           )}
 
+          <label className="remarks-toggle tally-whole">
+            <input type="checkbox" checked={wholeWorkbook} onChange={e => setWholeWorkbook(e.target.checked)} />
+            Whole workbook (all dates) — otherwise the dates chosen in the calendar above
+          </label>
           <DataTable
             key={`${selectedUploadId}-${activeSheet?.sheet_name}`}
             columns={columns}
-            rows={matches.rows}
-            comparisonKey={row => matches.recordPrefix && row.index != null ? `${matches.recordPrefix}:${row.index}` : null}
+            rows={shownRows}
             csvName="Tally_Cheque_in_Hand.csv"
             csvColumns={CSV}
             csvDate={String(selectedUpload?.uploaded_at || '').slice(0, 10) || undefined}
             emptyText={
               matches.loading
                 ? 'Matching the receipts with the bank statement…'
-                : 'No Receipt vouchers in this sheet.'
+                : wholeWorkbook || !matches.rows.length ? 'No Receipt vouchers in this sheet.'
+                  : `No Receipt vouchers dated ${pageDays.length > 1 ? 'in the chosen dates' : formatDay(pageDays[0], false)} (${matches.rows.length.toLocaleString('en-IN')} in the whole workbook).`
             }
             placeholder="Search party, voucher, instrument, bank line…"
             minWidth={1100}
           />
           <div className="footer-totals">
-            <span>Receipts <strong>{formatAmount(matches.rows.reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
-            <span>Matched <strong>{formatAmount(matches.rows.filter(r => r.match?.status === 'Matched').reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
+            <span>Receipts <strong>{formatAmount(shownRows.reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
+            <span>Matched <strong>{formatAmount(shownRows.filter(r => r.match?.status === 'Matched').reduce((t, r) => t + (Number(r.amount) || 0), 0))}</strong></span>
           </div>
 
           {editingRow && (

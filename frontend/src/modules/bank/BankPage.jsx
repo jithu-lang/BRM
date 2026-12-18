@@ -7,7 +7,7 @@ import AccountSwitch from '../bankAccounts/AccountSwitch'
 import AccountEntriesTable from '../bankAccounts/AccountEntriesTable'
 import { DateRangeButton } from '../../components/GlobalBar'
 import { API_BASE, apiFetch } from '../../api/client'
-import { buildBankStatementColumns, buildComparisonBankColumns } from './bankStatementColumns'
+import { buildComparisonBankColumns } from './bankStatementColumns'
 
 export default function BankPage({ compact = false }) {
   const [source, setSource] = useState('bank_statement')

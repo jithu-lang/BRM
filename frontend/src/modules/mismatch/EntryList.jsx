@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { EntryEditButton, editTargetOf } from '../../components/EditEntryDialog'
@@ -9,7 +9,6 @@ import { formatAmount, has } from '../../lib/format'
 import { formatDay } from '../../lib/dates'
 import { sourceOf } from './entries'
 import { DateRangeButton } from '../../components/GlobalBar'
-import { comparisonRowProps, useRecordJump, useRecordNavigation } from '../matching/RecordNavigation'
 
 // Dates come as 11/12/2026, 2026-12-11 or 11 Dec 2026 depending on the file: show one format.
 function niceDate(value) {
@@ -21,6 +20,11 @@ function niceDate(value) {
   return text || '—'
 }
 
+const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long lists stay smooth)
+
+// The open entries as clean rows: a coloured edge (red unmatched, amber amount only), date, party,
+// the reference pill and the amount. Hovering a row shows where it comes from and why it is open.
+// showReportDate: Carry Forward lists every date, so each row also names its report date.
 const RECORD_COLUMNS = [
   { key: 'date', label: 'Date', text: item => niceDate(item.date) },
   { key: 'party', label: 'Party', text: item => [item.party, item.code, item.document, sourceOf(item.source).label].filter(has).join(' ') },
@@ -29,41 +33,27 @@ const RECORD_COLUMNS = [
 ]
 const COMPARE_COLUMNS = [...RECORD_COLUMNS, { key: 'status', label: 'Status', text: item => item.status }]
 
-const PAGE = 150 // rows drawn at a time; "Show more" adds the next ones (long lists stay smooth)
-
-// Open entries show the date, party, reference and amount. Hovering a row shows its source
-// and why it is open.
-// showReportDate: Carry Forward lists every date, so each row also names its report date.
 export default function EntryList({ items, compact = false, registerLayout = false, showReportDate = false, emptyTitle, emptyText, loading = false, search = true, showDateRange = false, dateValues, onDateValuesChange, dateLoading = false }) {
   const { can } = useAuth()
   const { setEditing, decorateRow, setView } = useReport()
   const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(PAGE)
   const [filters, setFilters] = useState({})
   const columns = showDateRange ? COMPARE_COLUMNS : RECORD_COLUMNS
   const showColumnFilters = registerLayout
-  const [limit, setLimit] = useState(PAGE)
   useEffect(() => { setLimit(PAGE) }, [items, query, filters])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     const activeFilters = showColumnFilters
-      ? columns.filter(column => filters[column.key]?.trim())
-        .map(column => [column, filters[column.key].trim().toLowerCase()])
+      ? columns.filter(column => filters[column.key]?.trim()).map(column => [column, filters[column.key].trim().toLowerCase()])
       : []
     return items
-      .filter(item => activeFilters.every(([column, value]) => String(column.text(item) ?? '').toLowerCase().includes(value)))
       .filter(item => !q || [item.party, item.code, item.document, item.reference, item.reason, sourceOf(item.source).label, item.reportDate, String(item.amount)]
         .join(' ').toLowerCase().includes(q))
+      .filter(item => activeFilters.every(([column, value]) => String(column.text(item) ?? '').toLowerCase().includes(value)))
       .map(item => ({ ...item, row: decorateRow && !item.tally ? decorateRow(item.row) : item.row }))
   }, [items, query, filters, columns, showColumnFilters, decorateRow])
-  const comparison = useRecordNavigation()
-  const list = useRef(null)
-  const target = comparison?.target
-  const targetItem = target && items.find(item => item.bookKey === target.key)
-  const firstPage = shown.slice(0, limit)
-  const showTarget = targetItem && !firstPage.some(item => item.bookKey === target.key)
-  const displayed = showTarget ? [targetItem, ...firstPage] : firstPage
-  useRecordJump(list, target, Boolean(targetItem))
   const total = shown.reduce((sum, item) => sum + item.amount, 0)
 
   function exportCsv() {
@@ -101,14 +91,14 @@ export default function EntryList({ items, compact = false, registerLayout = fal
         </div>
       )}
 
-      {!displayed.length && (!showColumnFilters || !items.length) ? (
+      {!shown.length && (!showColumnFilters || !items.length) ? (
         <div className="mismatch-clear">
           <span className="clear-icon">{loading ? '…' : '✓'}</span>
           <strong>{loading ? 'Checking…' : items.length ? 'Nothing matches the search' : emptyTitle || 'All clear'}</strong>
           {!loading && !items.length && emptyText && <span className="helper">{emptyText}</span>}
         </div>
       ) : (
-        <div className={`entry-list ${showDateRange ? 'compare-entry-list' : ''} ${registerLayout ? 'register-entries' : ''}`} ref={list} role="table" aria-label="Open entries" tabIndex={showDateRange ? 0 : undefined}>
+        <div className={`entry-list ${showDateRange ? 'compare-entry-list' : ''} ${registerLayout ? 'register-entries' : ''}`} role="table" aria-label="Open entries">
           <div className="entry-row entry-head" role="row">
             {columns.map(({ key, label, className }) => (
               <div key={key} role="columnheader" className={className}>
@@ -121,17 +111,17 @@ export default function EntryList({ items, compact = false, registerLayout = fal
             ))}
             <span role="columnheader" aria-label="Actions" />
           </div>
-          {!displayed.length && (
+          {!shown.length && (
             <div className="mismatch-clear" role="row">
               <strong role="cell" aria-colspan={columns.length + 1}>No entries match the current filters.</strong>
             </div>
           )}
-          {displayed.map(item => {
+          {shown.slice(0, limit).map(item => {
             const src = sourceOf(item.source)
             const canEdit = !item.tally && can.edit && editTargetOf(item.row)
             return (
-              <div key={item.key} role="row" tabIndex={0} {...comparisonRowProps(comparison, item.bookKey, item.reportDate)}
-                className={`entry-row ${item.tone} ${item.row?._pendingEdit ? 'pending' : ''}`}
+              <div key={item.key} role="row" tabIndex={0}
+                className={`entry-row ${item.tone} ${item.reversed ? 'reversed' : ''} ${item.row?._pendingEdit ? 'pending' : ''}`}
                 {...tipProps(`${src.label} · ${item.status}`, item.reason, item.tone)}>
                 <span role="cell" className="e-date">
                   {has(item.date) ? niceDate(item.date) : '—'}

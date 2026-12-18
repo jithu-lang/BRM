@@ -65,6 +65,8 @@ export default function GlobalBar({ showDates = true, dateControl = null, minima
 }
 
 // ---- Date range -----------------------------------------------------------------------------
+// calendarStrip: the popover is a month strip of days (tap or drag a range, month menus) instead of
+// the From–To / Pick dates panel.
 export function DateRangeButton({ singlePill = false, calendarStrip = false, datesValue, onDatesChange, loading: controlLoading }) {
   const report = useReport()
   const { dates } = report
@@ -72,7 +74,7 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, dat
   const rangeDates = controlled ? datesValue : report.rangeDates
   const setRangeDates = controlled ? onDatesChange : report.setRangeDates
   const rangeActive = rangeDates.length > 1
-  const reportDate = rangeDates[rangeDates.length - 1] || report.reportDate
+  const reportDate = controlled ? (rangeDates[rangeDates.length - 1] || report.reportDate) : report.reportDate
   const changeDate = controlled ? day => onDatesChange([day]) : report.changeDate
   const rangeLoading = controlled ? Boolean(controlLoading) : report.rangeLoading
   const [open, setOpen] = useState(false)

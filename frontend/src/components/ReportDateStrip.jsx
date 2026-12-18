@@ -29,7 +29,7 @@ export default function ReportDateStrip({ current, applied, saved, onApply }) {
   const [year, monthIndex] = month.split('-')
   const first = month + '-01'
   const count = daysInMonth(month)
-  useEffect(() => () => clearInterval(turnTimer.current), [])
+  useEffect(() => () => window.clearInterval(turnTimer.current), [])
   const start = anchor <= end ? anchor : end
   const stop = anchor <= end ? end : anchor
   const selected = saved.filter(({ date }) => date >= start && date <= stop).map(({ date }) => date)
@@ -49,7 +49,7 @@ export default function ReportDateStrip({ current, applied, saved, onApply }) {
   }
 
   function stopTurning() {
-    clearInterval(turnTimer.current)
+    window.clearInterval(turnTimer.current)
     turnTimer.current = null
   }
 
@@ -69,7 +69,7 @@ export default function ReportDateStrip({ current, applied, saved, onApply }) {
       if (direction) {
         beginDrag(active)
         setEnd(active.month + (direction > 0 ? `-${daysInMonth(active.month)}` : '-01'))
-        turnTimer.current = setInterval(() => {
+        turnTimer.current = window.setInterval(() => {
           const nextMonth = shiftMonth(active.month, direction)
           if (nextMonth === active.month) {
             stopTurning()

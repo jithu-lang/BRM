@@ -1,19 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react'
 import avensonsLogo from '../assets/avensons_logo.png'
+import React, { useEffect, useRef, useState } from 'react'
 import BankPage from '../modules/bank/BankPage'
-import CollectionPage from '../modules/collection/CollectionPage'
-import ReceiptPage from '../modules/receipt/ReceiptPage'
-import TallyPage from '../modules/tally/TallyPage'
+import BooksPage from '../modules/books/BooksPage'
 import SameRemarksPage from '../modules/remarks/SameRemarksPage'
 import MismatchPage from '../modules/mismatch/MismatchPage'
 import { MatchProvider, useMatch } from '../modules/matching/MatchContext'
 import FlipPill from '../modules/matching/FlipPill'
 import MatchDesk from '../modules/matching/MatchDesk'
-import { RecordNavigation, RecordPane } from '../modules/matching/RecordNavigation'
 import CarryPage from '../modules/carry/CarryPage'
 import HoverTip from '../components/HoverTip'
 import UploadTray from '../components/UploadTray'
-import DateFilter from '../components/DateFilter'
 import EditEntryDialog from '../components/EditEntryDialog'
 import GlobalBar, { DateRangeButton, openFind } from '../components/GlobalBar'
 import Icon, { MODULE_ICONS } from '../components/Icons'
@@ -29,9 +25,11 @@ import { DateCtx } from './DateContext'
 import { DATELESS_VIEWS, NAV } from './constants'
 import { ReportProvider, useReport } from './ReportProvider'
 import { useAuth } from '../auth/AuthProvider'
+import { useSessionState } from '../lib/useSessionState'
 
 // Pages that render without a saved report (their TMB / HDFC tables do not need one).
-const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'receipt', 'tally', 'remarks', 'mismatch'])
+const PAGES_WITHOUT_REPORT = new Set(['carry', 'bank', 'books', 'collection', 'receipt', 'tally', 'remarks', 'mismatch'])
+const BOOK_VIEWS = new Set(['books', 'collection', 'receipt', 'tally'])
 
 export default function App() {
   return (
@@ -58,9 +56,7 @@ function ModuleView({ moduleKey, compare = false }) {
   switch (moduleKey) {
     case 'upload': return <UploadPage />
     case 'carry': return <CarryPage />
-    case 'collection': return <CollectionPage />
-    case 'receipt': return <ReceiptPage />
-    case 'tally': return <TallyPage />
+    case 'books': case 'collection': case 'receipt': case 'tally': return <BooksPage openTab={moduleKey} />
     case 'remarks': return <SameRemarksPage />
     case 'bank': return <BankPage compact={compare} />
     case 'partial': return <PartialPage />
@@ -183,11 +179,11 @@ function Shell() {
   const { mode: matchMode } = useMatch()
   const matchFace = matchMode === 'matched' ? 'Matched' : 'Mismatched'
   const { user, logout, can } = useAuth()
-  const [compareSwapped, setCompareSwapped] = useState(false)
+  // Which table is on the left, per compared module: kept when leaving the page and coming back.
+  const [swappedBy, setSwappedBy] = useSessionState('brm-compare-swapped', {})
   const [draggingPanel, setDraggingPanel] = useState('')
   const {
     reportDate,
-    dates,
     restoring,
     view,
     setView,
@@ -203,7 +199,6 @@ function Shell() {
     allFilesUploaded,
     busy,
     reportStale,
-    changeDate,
     stageEdit,
     counts,
     rangeActive,
@@ -218,7 +213,8 @@ function Shell() {
     ownFileMissing,
     allTotal,
   } = useReport()
-  useEffect(() => { setCompareSwapped(false) }, [compareKey])
+  const compareSwapped = Boolean(swappedBy[compareKey])
+  const setCompareSwapped = update => setSwappedBy(prev => ({ ...prev, [compareKey]: typeof update === 'function' ? update(Boolean(prev[compareKey])) : update }))
 
   function startPanelDrag(panel, event) {
     event.dataTransfer.setData('text/brm-panel', panel)
@@ -238,10 +234,8 @@ function Shell() {
     if (source !== target) setCompareSwapped(value => !value)
     setDraggingPanel('')
   }
-  const comparisonFace = matchMode === 'matched' ? 'matched' : 'mismatched'
-  const comparisonLabel = comparisonFace === 'matched' ? 'Matched' : 'Mismatched'
   const modulePanel = (
-    <section key="module" className={`compare-box face-${comparisonFace} ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
+    <section key="module" className={`compare-box ${draggingPanel === 'module' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'module' ? 'can-drop' : ''}`} aria-label={NAV.find(n => n.key === compareKey)?.label}
       onDragOver={acceptPanelDrop} onDrop={event => dropPanel('module', event)}>
       <div className="compare-box-head">
         <span><Icon name={MODULE_ICONS[compareKey]} size={18} /> {NAV.find(n => n.key === compareKey)?.label}</span>
@@ -251,18 +245,18 @@ function Shell() {
             title="Drag this table left or right" aria-label="Drag module table">⠿</span>
         </div>
       </div>
-      <div className="compare-scroll"><RecordPane side="module"><ModuleView moduleKey={compareKey} compare /></RecordPane></div>
+      <div className="compare-scroll"><ModuleView moduleKey={compareKey} compare /></div>
     </section>
   )
   const mismatchPanel = (
-    <section key="mismatch" className={`compare-box questions face-${comparisonFace} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label={`${comparisonLabel} entries`}
+    <section key="mismatch" className={`compare-box questions face-${matchMode === 'matched' ? 'matched' : 'mismatched'} ${draggingPanel === 'mismatch' ? 'is-dragging' : ''} ${draggingPanel && draggingPanel !== 'mismatch' ? 'can-drop' : ''}`} aria-label="Mismatched entries"
       onDragOver={acceptPanelDrop} onDrop={event => dropPanel('mismatch', event)}>
       <div className="compare-box-head">
-        <span><Icon name="layers" size={18} /> {comparisonLabel}</span>
+        <span><Icon name="layers" size={18} /> Mismatched</span>
         <span className="compare-drag-handle" draggable onDragStart={event => startPanelDrag('mismatch', event)} onDragEnd={() => setDraggingPanel('')}
-          title="Drag this table left or right" aria-label={`Drag ${comparisonFace} table`}>⠿</span>
+          title="Drag this table left or right" aria-label="Drag mismatched table">⠿</span>
       </div>
-      <div className="compare-scroll"><RecordPane side="entries"><MismatchPage compact /></RecordPane></div>
+      <div className="compare-scroll"><MismatchPage compact /></div>
     </section>
   )
   // Admin / account pages are not about one report date: no date filter or report notices there.
@@ -295,14 +289,14 @@ function Shell() {
         <aside className="rail" aria-label="Modules — drag one to the top bar to compare it with the mismatched entries">
           {NAV.filter(item => !item.hidden && !item.home && (!item.admin || can.admin)).map(item => (
             <button key={item.key} type="button" draggable
-              className={`rail-btn ${view === item.key && !compareKey ? 'active' : ''} ${compareKey === item.key ? 'comparing' : ''}`}
+              className={`rail-btn ${(view === item.key || (item.key === 'books' && BOOK_VIEWS.has(view))) && !compareKey ? 'active' : ''} ${compareKey === item.key ? 'comparing' : ''}`}
               onClick={() => setView(item.key)}
               onDragStart={e => { e.dataTransfer.setData('text/brm-module', item.key); e.dataTransfer.effectAllowed = 'copy' }}
               title={`${item.label} — click to open, drag to the top bar to compare`} aria-label={item.label}
               aria-current={view === item.key && !compareKey ? 'page' : undefined}>
               <Icon name={MODULE_ICONS[item.key]} />
               <span className="rail-label">{item.label}</span>
-              {(() => { const n = item.key === 'carry' ? allTotal : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
+              {(() => { const n = item.key === 'carry' ? allTotal : item.key === 'books' ? (counts.collection || 0) + (counts.receipt || 0) : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
             </button>
           ))}
           <span className="rail-spacer" />
@@ -313,13 +307,11 @@ function Shell() {
       <main className="page">
         <header className="header simple-header">
           <div className="header-copy">
-            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : NAV.find(n => n.key === view)?.label}</h1>
+            <h1>{compareKey ? `${NAV.find(n => n.key === compareKey)?.label} ⇄ ${matchFace}` : view === 'mismatch' ? `${matchFace} Entries` : BOOK_VIEWS.has(view) ? 'Books' : NAV.find(n => n.key === view)?.label}</h1>
           </div>
           {!adminView && (
             <div className="header-right">
-              {compareKey
-                ? <DateRangeButton singlePill calendarStrip />
-                : <DateFilter date={reportDate} onChange={changeDate} dates={dates} compact />}
+              {compareKey ? <DateRangeButton singlePill calendarStrip /> : <DateRangeButton singlePill />}
               {locations.length > 0 && (
                 <label className={`pill-select location-pill ${selectedLocation ? 'active' : ''}`}>
                   <Icon name="pin" size={17} />
@@ -341,11 +333,9 @@ function Shell() {
         {error && <div className="notice error">{error}</div>}
 
         {compareKey ? (
-          compareKey === 'bank' ? <MatchDesk /> : (
-            <RecordNavigation key={`${compareKey}:${matchMode}`} moduleKey={compareKey}>
-              <div className="compare-grid">{compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}</div>
-            </RecordNavigation>
-          )
+          compareKey === 'bank' ? <MatchDesk /> : <div className="compare-grid">
+            {compareSwapped ? [modulePanel, mismatchPanel] : [mismatchPanel, modulePanel]}
+          </div>
         ) : view === 'mismatch' ? <MismatchPage /> : (
           <>
             {dateScoped && view !== 'carry' && result && !restoring && ownFileMissing && (
