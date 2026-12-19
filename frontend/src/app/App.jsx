@@ -143,6 +143,8 @@ function Shell() {
     view,
     setView,
     uploading,
+    reconciling,
+    processFiles,
     message,
     error,
     result,
@@ -189,6 +191,11 @@ function Shell() {
           {!adminView && view !== 'compare' && <div className="topbar-date"><DateRangeButton singlePill /></div>}
         </div>
         <div className="top-actions">
+          {can.edit && <label className="top-upload" title="Upload bank statements, collection files, challans, receipts and account statements">
+            <input type="file" multiple accept=".csv,.xlsx,.xls" disabled={uploading || busy}
+              onChange={e => { const files = e.target.files; if (files?.length) processFiles(files); e.target.value = '' }} />
+            <Icon name="upload" size={16} /> {uploading ? 'Uploading…' : reconciling ? 'Reconciling…' : 'Upload'}
+          </label>}
           {!adminView && locations.length > 0 && (
             <label className={`pill-select location-pill top-location ${selectedLocation ? 'active' : ''}`} data-tip="Location">
               <Icon name="pin" size={16} />

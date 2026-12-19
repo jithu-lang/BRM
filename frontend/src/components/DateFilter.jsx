@@ -89,7 +89,7 @@ export default function DateFilter({ date, onChange, dates = [], compact = false
             {WEEKDAYS.map(day => <span className="date-calendar-weekday" role="columnheader" key={day}>{day}</span>)}
             {calendarDays.map(day => (
               <button type="button" role="gridcell" key={day.date}
-                className={`date-calendar-day${day.inMonth ? '' : ' outside'}${day.date === date ? ' selected' : ''}${day.date === today ? ' today' : ''}`}
+                className={`date-calendar-day${day.inMonth ? '' : ' outside'}${new Date(`${day.date}T00:00:00`).getDay() === 0 ? ' sunday' : ''}${day.date === date ? ' selected' : ''}${day.date === today ? ' today' : ''}`}
                 aria-label={formatDay(day.date, false)} aria-pressed={day.date === date}
                 onClick={() => selectDay(day.date)}>{day.day}</button>
             ))}

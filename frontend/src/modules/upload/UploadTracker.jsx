@@ -53,7 +53,8 @@ const TRACKER_CSS = String.raw`
 /* Date: day number over weekday name, TODAY badge on the current day */
 .track-num { font-size: 15px; line-height: 1.2; font-weight: 700; color: #1f3147; font-variant-numeric: tabular-nums; }
 .track-wd { font-size: 11px; line-height: 1.2; color: #7a8798; margin-bottom: 8px; }
-.track-cell.sun .track-num, .track-cell.sun .track-wd { color: #a3adba; font-weight: 600; }
+.track-cell.sun { background: #fff1ee; }
+.track-cell.sun .track-num, .track-cell.sun .track-wd { color: #a43b2e; font-weight: 700; }
 .track-cell.selected .track-num { color: #126c61; }
 .track-cell.today .track-num { color: #8a3f08; }
 .track-cell.today .track-wd { color: #a0602a; }
@@ -213,14 +214,7 @@ export default function UploadTracker({ onDateSelect }) {
           {location && <span className="track-location" title="Change it in the location bar at the top">📍 {location}</span>}
         </div>
         <div className="track-upload">
-          {can.edit && <>
-            <label className="track-upload-btn" title="Every file goes here: bank statements, food collection, challan, receipts, TMB / HDFC Statements of Account and Tally workbooks · CSV, XLSX or XLS · any order">
-              <input type="file" multiple accept=".csv,.xlsx,.xls" disabled={uploadDisabled}
-                onChange={e => { const picked = e.target.files; takeFiles(picked); e.target.value = '' }} />
-              <span aria-hidden="true">⬆</span>{uploading ? 'Uploading…' : reconciling ? 'Reconciling…' : 'Upload'}
-            </label>
-            <span className="track-drop-hint">or drop files here</span>
-          </>}
+          {can.edit && <span className="track-drop-hint">Drop files here to upload</span>}
           <span className={`track-count${allFilesUploaded ? ' complete' : ''}`} title={`Files uploaded for ${formatDay(reportDate, false)}`}>
             {uploadedCount} of {FILE_ROLES.length} files · {formatDay(reportDate, false)}
           </span>
@@ -265,7 +259,7 @@ export default function UploadTracker({ onDateSelect }) {
                 }}>
                 {day.date === nowIso && <span className="today-badge">TODAY</span>}
                 <span className="track-num">{Number(day.date.slice(8))}</span>
-                <span className="track-wd">{new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</span>
+                <span className="track-wd">{new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' }).slice(0, 2)}</span>
                 {sunday && total === 0 ? <span className="sun-box" /> : <Ring fills={fills} count={n} missed={missed} />}
                 {sunday && total === 0 ? <span className="bank-spacer" /> : (
                   <span className="bank-bars" aria-hidden="true">
