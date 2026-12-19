@@ -78,6 +78,9 @@ body { background: var(--canvas); color: var(--ink); font-family: var(--font); -
 .ui .rail:hover .rail-btn, .ui .rail:focus-within .rail-btn { width: 100%; justify-content: flex-start; padding: 0 16px; }
 .ui .rail-label { display: none; min-width: 0; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .ui .rail:hover .rail-label, .ui .rail:focus-within .rail-label { display: inline; }
+.ui .rail-nav { display: flex; flex: 1 1 auto; min-height: 0; width: 100%; flex-direction: column; align-items: center; gap: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(17, 21, 19, .2) transparent; }
+.ui .rail:hover .rail-nav, .ui .rail:focus-within .rail-nav { align-items: stretch; }
+.ui .rail-nav .rail-btn { flex: 0 0 50px; }
 .ui .rail-btn:hover { background: var(--white); transform: translateY(-1px); box-shadow: var(--shadow-soft); }
 .ui .rail-btn.active { background: #d4f2e0; color: var(--brand); box-shadow: 0 0 0 4px rgba(212, 242, 224, .5); }
 .ui .rail-dot { position: absolute; top: 10px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
@@ -2100,14 +2103,26 @@ body:has(.ui.app-frame.table-page-scroll) {
   min-height: 0;
   padding-block: 8px;
   gap: 8px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
 }
+.ui.app-frame.table-page-scroll .rail-nav { padding: 2px 0; }
+.ui.app-frame.table-page-scroll .rail-nav::-webkit-scrollbar { width: 5px; }
+.ui.app-frame.table-page-scroll .rail-nav::-webkit-scrollbar-thumb { background: rgba(17, 21, 19, .18); border-radius: 8px; }
 .ui.app-frame.table-page-scroll main.page {
   padding-bottom: 8px;
 }
 .ui.app-frame.table-page-scroll footer {
   margin-top: 8px;
+}
+
+/* Books and Bank keep long records inside their table viewport, not in a long page scroll. */
+.ui.app-frame.compact-register-page main.page > .books-page,
+.ui.app-frame.compact-register-page main.page > section.register-panel {
+  min-height: 0;
+}
+.ui.app-frame.compact-register-page .table-wrap {
+  max-height: min(62dvh, max(220px, calc(100dvh - 420px)));
+  scroll-behavior: auto;
 }
 
 /* ---- Same Remarks group scrolling (no sticky headers) -------------------------------- */

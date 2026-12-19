@@ -176,7 +176,7 @@ function Shell() {
   }, [view, can.admin, setView])
   return (
     <DateCtx.Provider value={reportDate}>
-    <div className="ui app-frame table-page-scroll">
+    <div className={`ui app-frame table-page-scroll ${BOOK_VIEWS.has(view) || view === 'bank' ? 'compact-register-page' : ''}`}>
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('upload')} aria-label="Avensons Bank Reconciliation — upload files">
           <img className="brand-logo" src={avensonsLogo} alt="" />
@@ -214,19 +214,21 @@ function Shell() {
 
       <div className="frame-body">
         <aside className="rail" aria-label="Modules">
-          {NAV.filter(item => !item.hidden && !item.home && (!item.admin || can.admin)).map(item => (
-            <button key={item.key} type="button"
-              className={`rail-btn ${view === item.key || (item.key === 'books' && BOOK_VIEWS.has(view)) ? 'active' : ''}`}
-              onClick={() => setView(item.key)}
-              title={item.label} aria-label={item.label}
-              aria-current={view === item.key ? 'page' : undefined}>
-              <Icon name={MODULE_ICONS[item.key]} />
-              <span className="rail-label">{item.label}</span>
-              {item.key === 'newmatch' && unseenCount > 0 && view !== 'newmatch' && <i className="rail-dot" aria-label={`${unseenCount} new`} />}
-              {(() => { const n = item.key === 'carry' ? allTotal : item.key === 'books' ? (counts.collection || 0) + (counts.receipt || 0) : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
-            </button>
-          ))}
-          <span className="rail-spacer" />
+          <nav className="rail-nav" aria-label="Application pages">
+            {NAV.filter(item => !item.hidden && !item.home && (!item.admin || can.admin)).map(item => {
+              const label = item.key === 'upload' ? 'Home' : item.label
+              return <button key={item.key} type="button"
+                className={`rail-btn ${view === item.key || (item.key === 'books' && BOOK_VIEWS.has(view)) ? 'active' : ''}`}
+                onClick={() => setView(item.key)}
+                title={label} aria-label={label}
+                aria-current={view === item.key ? 'page' : undefined}>
+                <Icon name={item.key === 'upload' ? 'home' : MODULE_ICONS[item.key]} />
+                <span className="rail-label">{label}</span>
+                {item.key === 'newmatch' && unseenCount > 0 && view !== 'newmatch' && <i className="rail-dot" aria-label={`${unseenCount} new`} />}
+                {(() => { const n = item.key === 'carry' ? allTotal : item.key === 'books' ? (counts.collection || 0) + (counts.receipt || 0) : counts[item.key]; return n ? <i className={`rail-count ${item.key === 'carry' ? 'alert' : ''}`}>{n > 99 ? '99+' : n}</i> : null })()}
+              </button>
+            })}
+          </nav>
           <div className={`rail-files ${allFilesUploaded ? 'complete' : ''}`} title={`${uploadedCount} of 4 files ready for this date`}><span className="rail-files-count">{uploadedCount}/4</span><span className="rail-label">Files ready</span></div>
           <button type="button" className={`rail-btn ${view === 'account' ? 'active' : ''}`} onClick={() => setView('account')} title="My account" aria-label="My account"><Icon name="settings" /><span className="rail-label">My account</span></button>
         </aside>
