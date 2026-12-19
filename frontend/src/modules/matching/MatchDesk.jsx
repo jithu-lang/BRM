@@ -8,12 +8,12 @@ import Icon, { ToolButton } from '../../components/Icons'
 import SearchToggle from '../../components/SearchToggle'
 import FaceSwitch from './FaceSwitch'
 import { formatAmount, formatPlain, has } from '../../lib/format'
-import { formatDay } from '../../lib/dates'
+import { formatDay, validIso } from '../../lib/dates'
 import { SOURCES, sourceOf } from '../mismatch/entries'
 import DeskTable, { exportCsv, printTable, sortRows } from './DeskTable'
 import { isoOf, useBankLines, useBookSplit } from './deskData'
 import { useMatch } from './MatchContext'
-import { closest, compare } from './scoring'
+import { compare } from './scoring'
 import { useSessionState, useTableDays } from '../../lib/useSessionState'
 
 // Compare module: books (left) against the bank statement (right). The switch in the middle shows
@@ -21,15 +21,20 @@ import { useSessionState, useTableDays } from '../../lib/useSessionState'
 //  Match — the matched pairs, row by row,
 //  Excess / Shortage — an open entry and an open bank line with the same reference (transaction id
 //    or cheque number) but a different amount, side by side; click a pair to check and match it.
-//  Mismatched face: only the bank lines and book entries that are NOT matched. Click an entry on
-//  either side: its closest relatives on the other side light up (best first, with a score) and the
-//  dock compares the pair — amount, reference, date, party. Match (Enter) records the pair by hand.
+//  Mismatched face: only the bank lines and book entries that are NOT matched. Select one entry on
+//  each side to compare amount, reference, date, and party. Match (Enter) records the pair by hand.
 //  Matched face: only matched pairs; row n on the left is paired with row n on the right, both
 //  tables scroll together. Click a pair to see why it matched; manual pairs can be unmatched.
 
 const BANK_SOURCES = [{ key: 'bank_statement', label: 'Bank statement' }, { key: 'tmb', label: 'TMB' }, { key: 'hdfc', label: 'HDFC' }, { key: 'same_remarks', label: 'Same remarks' }]
 const daysLabel = days => (days.length > 1 ? `${days[0]}_to_${days[days.length - 1]}` : days[0] || 'all')
-const niceDate = value => { const iso = isoOf(value); return iso ? formatDay(iso, false) : (value || '—') }
+const niceDate = value => {
+  const text = String(value ?? '').trim()
+  const iso = isoOf(text)
+  if (iso && validIso(iso)) return formatDay(iso, false)
+  if (!text || /^(invalid date|nan|null|undefined)$/i.test(text)) return '—'
+  return text
+}
 const SPLIT_KEY = 'brm-desk-split'
 const readSplit = () => { try { return Math.min(70, Math.max(30, Number(window.localStorage.getItem(SPLIT_KEY)) || 50)) } catch { return 50 } }
 
@@ -212,33 +217,37 @@ const plain = text => String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
 export default function MatchDesk() {
   const { can } = useAuth()
-  const { reportDate, rangeActive, rangeDates, setView, setEditing, decorateRow, deleteEntry, deletingEntry } = useReport()
+  const { reportDate, rangeActive, rangeDates, dates: availableDates, setView, setEditing, decorateRow, deleteEntry, deletingEntry } = useReport()
   const { mode, bankKeys, createMatch, removeMatch, lastAction, clearLastAction } = useMatch()
   const matchedMode = mode === 'matched'
   const esMode = mode === 'shortage'
   const paired = matchedMode || esMode // row n on the left goes with row n on the right
 
-  // Dates: each table has its own; on the Matched face the pairs share the books' dates.
+  // Books use a separate calendar range. Bank lines include every available report date.
   const pageDays = useMemo(() => (rangeActive ? rangeDates : [reportDate]).filter(Boolean), [rangeActive, rangeDates, reportDate])
-  // Kept when leaving the page and coming back; reset when the page's own date changes.
-  const [bankDays, setBankDays] = useTableDays('brm-desk-bank-days', pageDays)
   const [bookDays, setBookDays] = useTableDays('brm-desk-book-days', pageDays)
-  const effBankDays = matchedMode ? bookDays : bankDays
-  const unionDays = useMemo(() => [...new Set([...effBankDays, ...bookDays])].sort(), [effBankDays, bookDays])
+  const bankDays = useMemo(() => {
+    const allDays = (availableDates || []).map(item => {
+      const day = item?.date ?? item
+      return isoOf(day) || day
+    }).filter(validIso)
+    const fallbackDays = pageDays.map(day => isoOf(day) || day).filter(validIso)
+    return [...new Set(allDays.length ? allDays : fallbackDays)].sort()
+  }, [availableDates, pageDays])
 
   const [bankSource, setBankSource] = useSessionState('brm-desk-bank-source', 'bank_statement')
   const [bookSource, setBookSource] = useSessionState('brm-desk-book-source', 'all')
   const [bankQuery, setBankQuery] = useSessionState('brm-desk-bank-query', '')
   const [bookQuery, setBookQuery] = useSessionState('brm-desk-book-query', '')
-  // Every bank tab shows its count, so all four sources are read for the dates.
+  // Every bank tab shows its count, with no calendar filter on the bank side.
   const bankAll = {
-    bank_statement: useBankLines('bank_statement', effBankDays),
-    tmb: useBankLines('tmb', effBankDays),
-    hdfc: useBankLines('hdfc', effBankDays),
-    same_remarks: useBankLines('same_remarks', effBankDays),
+    bank_statement: useBankLines('bank_statement', bankDays),
+    tmb: useBankLines('tmb', bankDays),
+    hdfc: useBankLines('hdfc', bankDays),
+    same_remarks: useBankLines('same_remarks', bankDays),
   }
   const bank = bankAll[bankSource] || bankAll.bank_statement
-  const books = useBookSplit(unionDays)
+  const books = useBookSplit(bookDays)
 
   const inBookDays = useCallback(item => bookDays.includes(item.reportDate) || bookDays.includes(isoOf(item.date)), [bookDays])
   const bySource = item => bookSource === 'all' || item.source === bookSource
@@ -311,13 +320,18 @@ export default function MatchDesk() {
   // ---- Selection
   const [sel, setSel] = useState(null)      // { side: 'bank' | 'books', key }
   const [pin, setPin] = useState(null)      // the other side's row the reviewer chose by hand (key)
-  const [candIndex, setCandIndex] = useState(0)
+  const [dropGroup, setDropGroup] = useState(null) // { line, books } staged for one-to-many matching
+  const [dragBookKey, setDragBookKey] = useState(null)
+  const [dropHoverKey, setDropHoverKey] = useState(null)
+  const [dropGroupBusy, setDropGroupBusy] = useState(false)
+  const [dropGroupError, setDropGroupError] = useState('')
+  const suppressClickUntil = useRef(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [revSel, setRevSel] = useState(null) // a reversed original (journal) being looked at
   const [draft, setDraft] = useState(null)   // { key, date, party, ref, amount }: the book entry being corrected
-  useEffect(() => { setSel(null); setPin(null); setCandIndex(0); setError(''); setRevSel(null); setDraft(null) }, [mode, bankSource, bookSource, bankDays, bookDays])
+  useEffect(() => { setSel(null); setPin(null); setDropGroup(null); setDropGroupError(''); setError(''); setRevSel(null); setDraft(null) }, [mode, bankSource, bookSource, bankDays, bookDays])
 
   // rows as shown in each table
   const pairList = matchedMode ? pairs : esPairs
@@ -363,12 +377,11 @@ export default function MatchDesk() {
         onSort: key => setPairSort(prev => (prev.side === side && prev.key === key ? { side, key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { side, key, dir: 'asc' })) }
     : (side === 'bank' ? bankSS : bookSS))
 
-  // ---- Suggestions (Mismatched face)
+  // ---- Manual selection (Mismatched face)
   const selected = sel && (sel.side === 'bank' ? openBank : openBooksAll).find(r => r.key === sel.key)
   const others = sel ? (sel.side === 'bank' ? openBooksAll.filter(bySource) : openBank) : []
-  const cands = useMemo(() => (!paired && selected ? closest(selected, sel.side, others) : []), [paired, selected, sel, others])
   const pinned = pin && others.find(r => r.key === pin)
-  const counterpart = pinned || cands[candIndex]?.item || null
+  const counterpart = pinned || null
   const book = sel?.side === 'books' ? selected : counterpart
   const line = sel?.side === 'bank' ? selected : counterpart
   const editing = Boolean(book && draft && draft.key === book.key)
@@ -392,17 +405,18 @@ export default function MatchDesk() {
     const mine = sel.side === 'bank' ? bankMarks : bookMarks
     const theirs = sel.side === 'bank' ? bookMarks : bankMarks
     mine[sel.key] = { selected: true }
-    cands.forEach((c, i) => { theirs[c.item.key] = { score: c.score, best: !pinned && i === candIndex } })
-    if (pinned) theirs[pinned.key] = { ...(theirs[pinned.key] || {}), selected: true, score: comparison?.score }
+    if (pinned) theirs[pinned.key] = { selected: true, score: comparison?.score }
     return { bank: bankMarks, books: bookMarks }
-  }, [paired, bankShown, bookShown, pairSel, sel, cands, candIndex, pinned, comparison])
+  }, [paired, bankShown, bookShown, pairSel, sel, pinned, comparison])
 
   const focus = paired
     ? { bank: pairSel !== null ? bankShown.find(r => r.pairIndex === pairSel)?.key : null, books: pairSel !== null ? bookShown.find(r => r.pairIndex === pairSel)?.key : null }
     : { bank: sel?.side === 'books' ? counterpart?.key : null, books: sel?.side === 'bank' ? counterpart?.key : null }
 
   const click = side => r => {
+    if (Date.now() < suppressClickUntil.current) return
     setError('')
+    setDropGroup(null); setDropGroupError('')
     if (matchedMode) { setPairSel(prev => (prev === r.pairIndex ? null : r.pairIndex)); return }
     if (esMode) {
       // a pair: its entry and its line go into the dock, ready to check and match
@@ -414,12 +428,61 @@ export default function MatchDesk() {
     setRevSel(null); setDraft(null)
     if (!sel || sel.side === side) {
       if (sel?.key === r.key) { setSel(null); setPin(null); return }
-      setSel({ side, key: r.key }); setPin(null); setCandIndex(0); setNote('')
+      setSel({ side, key: r.key }); setPin(null); setNote('')
     } else {
       setPin(prev => (prev === r.key ? null : r.key))
     }
   }
-  const clear = () => { setSel(null); setPin(null); setCandIndex(0); setPairSel(null); setError(''); setNote(''); setRevSel(null); setDraft(null) }
+  const clear = () => { setSel(null); setPin(null); setDropGroup(null); setDropGroupError(''); setPairSel(null); setError(''); setNote(''); setRevSel(null); setDraft(null) }
+
+  const onBookDragStart = (event, bookRow) => {
+    if (!can.edit || paired) { event.preventDefault(); return }
+    event.dataTransfer.effectAllowed = 'copy'
+    event.dataTransfer.setData('text/plain', bookRow.key)
+    setDragBookKey(bookRow.key)
+  }
+  const onBankDragOver = (event, bankRow) => {
+    if (!dragBookKey || !can.edit || paired || (dropGroup && dropGroup.line.key !== bankRow.key)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDropHoverKey(bankRow.key)
+  }
+  const onBankDrop = (event, bankRow) => {
+    event.preventDefault()
+    const key = event.dataTransfer.getData('text/plain') || dragBookKey
+    const bookRow = openBooksAll.find(item => item.key === key)
+    if (!bookRow || !can.edit || paired || (dropGroup && dropGroup.line.key !== bankRow.key)) return
+    setDropGroup(prev => {
+      if (prev && prev.line.key !== bankRow.key) return prev
+      const booksInGroup = prev?.books || []
+      return { line: bankRow, books: booksInGroup.some(item => item.key === bookRow.key) ? booksInGroup : [...booksInGroup, bookRow] }
+    })
+    setDropGroupError('')
+    setSel(null); setPin(null); setNote('')
+    suppressClickUntil.current = Date.now() + 350
+    setDropHoverKey(null)
+  }
+  const onBookDragEnd = () => { setDragBookKey(null); setDropHoverKey(null) }
+  const doGroupMatch = async () => {
+    if (!dropGroup?.books.length || dropGroupBusy || !can.edit) return
+    setDropGroupBusy(true); setDropGroupError('')
+    const completed = []
+    try {
+      for (const bookRow of dropGroup.books) {
+        await createMatch(bookRow, dropGroup.line)
+        completed.push(bookRow.key)
+      }
+      setDropGroup(null)
+    } catch (err) {
+      if (completed.length) {
+        const done = new Set(completed)
+        setDropGroup(prev => prev ? { ...prev, books: prev.books.filter(bookRow => !done.has(bookRow.key)) } : prev)
+      }
+      setDropGroupError(completed.length
+        ? `${completed.length} book ${completed.length === 1 ? 'entry was' : 'entries were'} matched. The remaining entries are still queued. ${err?.message || ''}`
+        : (err?.message || 'Could not save the grouped matches.'))
+    } finally { setDropGroupBusy(false) }
+  }
   const startEdit = () => {
     if (!book) return
     setDraft({ key: book.key, date: isoOf(book.date) || book.reportDate || '', party: book.party || '', ref: book.reference || '', amount: String(book.amount ?? '') })
@@ -445,16 +508,12 @@ export default function MatchDesk() {
     try { await removeMatch(uid); setPairSel(null) } catch (err) { setError(err?.message || 'Could not unmatch.') } finally { setBusy(false) }
   }
 
-  // Keyboard: Enter = match, Esc = clear, ← → = previous / next suggestion
+  // Keyboard: Enter = match, Esc = clear.
   useEffect(() => {
     const onKey = e => {
       if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return
       if (e.key === 'Escape') clear()
       else if (!matchedMode && e.key === 'Enter' && book && line) { e.preventDefault(); doMatch() }
-      else if (!matchedMode && cands.length > 1 && !pinned && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-        e.preventDefault()
-        setCandIndex(i => (i + (e.key === 'ArrowRight' ? 1 : cands.length - 1)) % cands.length)
-      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -545,8 +604,7 @@ export default function MatchDesk() {
   const count = n => (n ? <span>{n.toLocaleString('en-IN')}</span> : null) // blank, not 0, when nothing is there
   const sideParts = side => {
     const isBank = side === 'bank'
-    const days = isBank ? effBankDays : bookDays
-    const setDays = isBank && !matchedMode ? setBankDays : setBookDays
+    const days = isBank ? bankDays : bookDays
     const rows = isBank ? bankShown : bookShown
     const cols = isBank ? bCols : kCols
     const title = isBank ? `${face} bank lines` : `${face} book entries`
@@ -563,7 +621,7 @@ export default function MatchDesk() {
             <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
             {query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
           </span>
-          <DateRangeButton singlePill splitToday calendarStrip datesValue={days} onDatesChange={next => setDays(next.length ? next : pageDays)} loading={isBank ? bank.loading : books.loading} />
+          {!isBank && <DateRangeButton singlePill splitToday calendarStrip datesValue={bookDays} onDatesChange={next => setBookDays(next.length ? next : pageDays)} loading={books.loading} />}
           <span className="cmp-tb-right">
             <ToolButton icon="print" label="Print" onClick={() => printTable(`${title} · ${days.join(', ')}`, cols, rows)} />
             <ToolButton icon="download" label="Export (CSV)" onClick={() => exportCsv(cols, rows, `${isBank ? bankSource : 'books'}_${faceKey}_${daysLabel(days)}.csv`)} />
@@ -574,7 +632,7 @@ export default function MatchDesk() {
   }
   const booksBar = sideParts('books')
   const bankBar = sideParts('bank')
-  const hint = matchedMode ? 'Click a pair to see how it matched' : esMode ? 'Same reference, different amount — click a pair to check it' : 'Click an entry to find its match'
+  const hint = matchedMode ? 'Click a pair to see how it matched' : esMode ? 'Same reference, different amount — click a pair to check it' : 'Drag book entries onto a bank row to group them'
 
   const bankPanel = (
     <section key="bank" className={`compare-box desk-panel face-${faceKey}`} aria-label="Bank statement">
@@ -582,6 +640,8 @@ export default function MatchDesk() {
       {bank.error && <div className="notice warn slim">{bank.error}</div>}
       <DeskTable ref={bankTable} id={`bank-${faceKey}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
         rowKey={r => r.key} rowTone={() => (matchedMode ? 'ok' : esMode ? 'warn' : 'bad')} marks={marks.bank} dim={!paired && Boolean(sel)} paired={paired}
+        onRowDragOver={onBankDragOver} onRowDrop={onBankDrop}
+        isDropTarget={r => dropHoverKey === r.key || dropGroup?.line.key === r.key}
         onRowClick={click('bank')} focusKey={focus.bank} onScroll={syncFrom('bank')} loading={bank.loading}
         rowTip={r => [`${niceDate(r.date)} · ${formatAmount(r.amount)}`, [r.remarks, r.chq && `Chq ${r.chq}`, r.collection && `Collection ${r.collection}`, r.stub && 'This line is outside the selected dates'].filter(Boolean).join('\n'), matchedMode ? 'ok' : esMode ? 'warn' : 'bad']}
         emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every bank line of these dates is matched.'} />
@@ -592,6 +652,7 @@ export default function MatchDesk() {
       {booksBar.bar}
       <DeskTable ref={bookTable} id={`books-${faceKey}`} columns={kCols} rows={bookShown} {...sortFor('books')}
         rowKey={r => r.key} rowTone={r => (r.reversed ? 'reversed' : esMode ? 'warn' : r.tone)} marks={marks.books} dim={!paired && Boolean(sel)} paired={paired}
+        canDragRow={() => can.edit && !paired} onRowDragStart={onBookDragStart} onRowDragEnd={onBookDragEnd}
         onRowClick={click('books')} focusKey={focus.books} onScroll={syncFrom('books')} loading={books.loading}
         rowTip={r => [`${sourceOf(r.source).label} · ${esMode ? face : r.status || face}`, matchedMode ? [r.link?.how, r.link?.uid && `Match id ${r.link.uid}`, r.link?.note].filter(Boolean).join('\n') : r.reason, esMode ? 'warn' : r.tone]}
         emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every book entry of these dates is matched.'} />
@@ -629,18 +690,45 @@ export default function MatchDesk() {
       </div>
 
       {/* Dock: the pair under review */}
+      {dropGroup && !paired && (
+        <div className="match-dock multi-match" role="region" aria-label="Grouped book entries for one bank statement">
+          <div className="md-card">
+            <span className="md-kicker">Bank statement · {niceDate(dropGroup.line.date)}</span>
+            <b className="multi-match-remarks">{dropGroup.line.remarks || dropGroup.line.chq || 'Bank entry'}</b>
+            <strong className="md-amount">{formatAmount(dropGroup.line.amount)}</strong>
+          </div>
+          <div className="md-link"><span aria-hidden="true">←</span><small>one deposit</small></div>
+          <div className="md-card multi-match-books">
+            <span className="md-kicker">{dropGroup.books.length} book {dropGroup.books.length === 1 ? 'entry' : 'entries'}</span>
+            <ul className="multi-match-list">
+              {dropGroup.books.map(bookRow => (
+                <li key={bookRow.key}>
+                  <span><b>{bookRow.party || bookRow.reference || 'Book entry'}</b><small>{niceDate(bookRow.date)} · {formatAmount(bookRow.amount)}</small></span>
+                  <button type="button" aria-label={`Remove ${bookRow.party || 'book entry'} from group`} disabled={dropGroupBusy}
+                    onClick={() => setDropGroup(prev => prev ? { ...prev, books: prev.books.filter(item => item.key !== bookRow.key) } : prev)}>×</button>
+                </li>
+              ))}
+            </ul>
+            <strong className="md-amount">Total {formatAmount(dropGroup.books.reduce((sum, bookRow) => sum + (Number(bookRow.amount) || 0), 0))}</strong>
+            <small className="multi-match-diff">Bank less books: {formatAmount((Number(dropGroup.line.amount) || 0) - dropGroup.books.reduce((sum, bookRow) => sum + (Number(bookRow.amount) || 0), 0))}</small>
+          </div>
+          <div className="md-side">
+            <p className="md-hint">Drag more book entries onto the highlighted bank row, then match the group.</p>
+            {dropGroupError && <p className="md-error">{dropGroupError}</p>}
+            <div className="md-actions">
+              <button type="button" className="md-clear" disabled={dropGroupBusy} onClick={() => { setDropGroup(null); setDropGroupError('') }}>Clear group</button>
+              <button type="button" className="md-match" disabled={!dropGroup.books.length || dropGroupBusy} onClick={doGroupMatch}>
+                {dropGroupBusy ? 'Matching…' : `Match ${dropGroup.books.length} ${dropGroup.books.length === 1 ? 'entry' : 'entries'}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {!matchedMode && sel && (
         <div className={`match-dock ${editing ? 'editing' : ''}`} role="region" aria-label="Pair under review">
           {editing ? <BookEditor book={book} draft={draft} onChange={setDraft} /> : <BookCard book={book} />}
           <div className="md-link">
             {comparison ? <ScoreRing score={comparison.score} /> : <span className="md-none">?</span>}
-            {!pinned && cands.length > 1 && (
-              <span className="md-nav">
-                <button type="button" aria-label="Previous suggestion" onClick={() => setCandIndex(i => (i + cands.length - 1) % cands.length)}>‹</button>
-                {candIndex + 1}/{cands.length}
-                <button type="button" aria-label="Next suggestion" onClick={() => setCandIndex(i => (i + 1) % cands.length)}>›</button>
-              </span>
-            )}
             {pinned && <span className="md-picked">picked by you</span>}
           </div>
           <BankCard line={line} />
