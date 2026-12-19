@@ -57,6 +57,7 @@ export function printTable(title, columns, rows) {
 const DeskTable = forwardRef(function DeskTable({
   id, columns, rows, sort, onSort, rowKey, rowTip, rowTone, marks = {}, dim = false, paired = false,
   onRowClick, focusKey, focusRequest, onScroll, emptyText, loading,
+  canDragRow, onRowDragStart, onRowDragOver, onRowDrop, onRowDragEnd, isDropTarget,
 }, ref) {
   const [widths, setWidths] = useState(() => loadWidths(id))
   const wrap = useRef(null)
@@ -123,9 +124,12 @@ const DeskTable = forwardRef(function DeskTable({
           {page.shown.map(r => {
             const k = rowKey(r)
             const m = marks[k] || {}
-            const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score != null && 'is-candidate', m.activeCandidate && 'is-active-candidate', dim && !m.selected && m.score == null && 'is-dim'].filter(Boolean).join(' ')
+            const cls = [`tone-${rowTone?.(r) || 'muted'}`, m.selected && 'is-selected', m.best && 'is-best', m.score != null && 'is-candidate', m.activeCandidate && 'is-active-candidate', dim && !m.selected && m.score == null && 'is-dim', isDropTarget?.(r) && 'is-drop-target'].filter(Boolean).join(' ')
             return (
               <tr key={k} data-row={k} className={cls} tabIndex={0} aria-selected={Boolean(m.selected || m.activeCandidate)}
+                draggable={Boolean(canDragRow?.(r))}
+                onDragStart={e => onRowDragStart?.(e, r)} onDragOver={e => onRowDragOver?.(e, r)}
+                onDrop={e => onRowDrop?.(e, r)} onDragEnd={e => onRowDragEnd?.(e, r)}
                 onClick={() => onRowClick?.(r)} onKeyDown={e => { if (e.key === ' ' && e.target === e.currentTarget) { e.preventDefault(); onRowClick?.(r) } }}
                 {...(rowTip ? tipProps(...rowTip(r)) : {})}>
                 {columns.map((c, i) => (

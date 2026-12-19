@@ -6,6 +6,7 @@ import { useBankEntries } from '../bankAccounts/useBankEntries'
 import { has, safeNumber } from '../../lib/format'
 import { splitBooks, useTallyRows } from '../mismatch/entries'
 import { useMatch } from './MatchContext'
+import { validIso } from '../../lib/dates'
 
 // Data of the Bank Statement ⇄ Mismatched review for any set of dates.
 
@@ -110,7 +111,9 @@ export function useBankLines(source, days) {
       const id = reconciled ? row.bank_row_id : row.id
       const debit = num(f.debit(row))
       const credit = num(f.credit(row))
-      const date = f.date(row) || row.report_date || ''
+      const rawDate = f.date(row)
+      const rawIso = isoOf(rawDate)
+      const date = rawIso && validIso(rawIso) ? rawDate : row.report_date || rawDate || ''
       return {
         key: `${source}:${id ?? `${row.report_date}-${i}`}`, source, id, row,
         date, isoDate: isoOf(date) || row.report_date, reportDate: row.report_date,
