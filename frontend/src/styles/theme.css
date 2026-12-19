@@ -1926,3 +1926,91 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ui .rw-cell.in:not(.hi) { background: none; }
 .ui .rw-cell.in b { max-width: none; width: 100%; }
 .ui .rw-cell.lo.hi b { width: 32px; }
+
+/* ---- Integrated page scrolling ------------------------------------------------------- */
+.ui.app-frame.table-page-scroll {
+  height: calc(100dvh - 28px);
+  min-height: 0;
+}
+.ui.app-frame.table-page-scroll .frame-body {
+  min-height: 0;
+  overflow: hidden;
+}
+.ui.app-frame.table-page-scroll main.page {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 21, 19, .22) transparent;
+}
+body:has(.ui.app-frame.table-page-scroll) {
+  overflow: hidden;
+}
+.ui.app-frame.table-page-scroll .rail {
+  align-self: stretch;
+  height: auto;
+}
+.ui.app-frame.table-page-scroll main.page {
+  padding-bottom: 8px;
+}
+.ui.app-frame.table-page-scroll footer {
+  margin-top: 8px;
+}
+
+/* ---- Same Remarks group scrolling (no sticky headers) -------------------------------- */
+.ui .remarks-groups-scroll {
+  max-height: min(78vh, calc(100dvh - 220px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 21, 19, .22) transparent;
+}
+.ui .remarks-page .remarks-group {
+  overflow: visible;
+}
+.ui .remarks-page .remarks-group > header {
+  padding: 10px 14px 2px;
+}
+
+/* ---- Carry Forward sticky summary ----------------------------------------------------- */
+.ui .carry-sticky-summary {
+  position: sticky;
+  top: 100px;
+  z-index: 12;
+  padding: 0 0 6px;
+  background: var(--pink-card);
+}
+.ui .carry-sticky-summary .register-heading {
+  position: static;
+  padding: 0;
+  background: transparent;
+}
+.ui .carry-panel.compact .carry-sticky-summary {
+  position: static;
+  padding: 0;
+  background: transparent;
+}
+.ui .carry-panel .carry-top {
+  gap: 8px;
+}
+.ui .carry-panel .source-cards {
+  margin-bottom: 10px;
+}
+.ui .carry-panel .source-card {
+  gap: 4px;
+  padding-block: 12px;
+}
+.ui .carry-panel .carry-rerun-header {
+  margin: 4px 0 8px;
+}
+.ui .carry-panel .entry-toolbar {
+  position: relative;
+  z-index: 13;
+  margin-top: 8px;
+}
+.ui .carry-panel .entry-toolbar .mismatch-search {
+  box-sizing: border-box;
+  height: 46px;
+  min-height: 46px;
+  flex: 0 0 auto;
+}

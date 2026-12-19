@@ -38,13 +38,15 @@ export default function CarryPage({ compact = false }) {
 
   return (
     <section className={`panel carry-panel ${compact ? 'compact' : ''}`} aria-label="Carry forward">
-      <div className="carry-top">
-        <ModuleHeader title="Carry forward" tag="All dates"
-          subtitle="Entries of every date that are still not matched with the bank statement. Rerun checks them again; matched entries leave this list."
-          chip={items.length ? `${items.length.toLocaleString('en-IN')} open · ${dates} ${dates === 1 ? 'date' : 'dates'}` : ''} />
-        <RerunButtons />
+      <div className="carry-sticky-summary">
+        <div className="carry-top">
+          <ModuleHeader title="Carry forward" tag="All dates"
+            subtitle="Entries of every date that are still not matched with the bank statement. Rerun checks them again; matched entries leave this list."
+            chip={items.length ? `${items.length.toLocaleString('en-IN')} open · ${dates} ${dates === 1 ? 'date' : 'dates'}` : ''} />
+          <RerunButtons />
+        </div>
+        <SourceCards totals={perSource} value={source} onChange={setSource} kind="carry" />
       </div>
-      <SourceCards totals={perSource} value={source} onChange={setSource} kind="carry" />
       {errors.map(text => <div key={text} className="notice warn slim">{text}</div>)}
       <EntryList items={shownItems} compact={compact} showReportDate loading={loading && !items.length}
         emptyTitle="Nothing carried forward" emptyText="Every entry of every date matches the bank statement." />

@@ -174,7 +174,7 @@ function Shell() {
   }, [view, can.admin, setView])
   return (
     <DateCtx.Provider value={reportDate}>
-    <div className="ui app-frame">
+    <div className="ui app-frame table-page-scroll">
       <header className="topbar">
         <button type="button" className="brand" onClick={() => setView('upload')} aria-label="Avensons Bank Reconciliation — upload files">
           <img className="brand-logo" src={avensonsLogo} alt="" />

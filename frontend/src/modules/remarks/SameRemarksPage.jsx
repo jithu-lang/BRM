@@ -79,7 +79,7 @@ export default function SameRemarksPage() {
       )}
       {state.loading && !state.data ? <p className="helper">Loading bank lines…</p>
         : !groups.length ? <div className="empty-state inline-empty"><p className="helper">{state.data?.groups?.length ? 'No group matches the filter.' : 'No repeated remarks in the bank statements of these dates.'}</p></div>
-          : groups.map(group => (
+          : <div className="remarks-groups-scroll">{groups.map(group => (
             <article key={group.remarks_key} className={`remarks-group ${group.reviewed === group.count ? 'done' : ''}`}>
               <header>
                 <div>
@@ -128,7 +128,7 @@ export default function SameRemarksPage() {
                 </table>
               </div>
             </article>
-          ))}
+          ))}</div>}
       {reviewing && (
         <ReviewDialog
           group={reviewing.group} row={reviewing.row} canClear={can.admin}
