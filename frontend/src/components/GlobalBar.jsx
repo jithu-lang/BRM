@@ -123,6 +123,7 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
     const every = []
     for (let d = start; d <= end && every.length < 400; d = shiftDay(d, 1)) every.push(d)
     if (controlled) { apply(every); return }
+    if (every.length > 1 && report.setRangeSpan) report.setRangeSpan({ start: every[0], end: every[every.length - 1] })
     const savedDays = inRange(start, end)
     apply(savedDays.length ? savedDays : every)
   }

@@ -107,6 +107,10 @@ export function ReportProvider({ children }) {
   const [locationDocuments, setLocationDocuments] = useState(null)
   // Several report dates viewed together (global date range). [] = the single report date.
   const [rangeDates, setRangeDates] = useState([])
+  // The first and last day picked in the calendar (the range can hold days with no report yet:
+  // the upload tracker shows every one of them). Cleared with the range.
+  const [rangeSpan, setRangeSpan] = useState(null)
+  useEffect(() => { if (rangeDates.length < 2) setRangeSpan(null) }, [rangeDates])
   const [rangeResult, setRangeResult] = useState(null)
   const [rangeLoading, setRangeLoading] = useState(false)
   // Staged edits: changes made in the edit dialog wait here until Save. Each entry is one change
@@ -1082,6 +1086,8 @@ export function ReportProvider({ children }) {
     locations,
     rangeDates,
     setRangeDates,
+    rangeSpan,
+    setRangeSpan,
     rangeActive,
     rangeLoading,
     pendingEdits,

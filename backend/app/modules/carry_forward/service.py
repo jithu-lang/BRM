@@ -16,7 +16,8 @@ from app.core.cache import invalidate_data
 from app.modules.audit import service as audit
 from app.modules.audit.service import Actor
 from app.modules.carry_forward.evidence import (
-    as_day, bank_evidence, bank_signature, challan_signature, evidence_keys, is_cig_carry, is_collection_carry,
+    as_day, bank_evidence, bank_signature, bank_txn_identity, challan_signature, evidence_keys, is_cig_carry,
+    is_collection_carry,
 )
 from app.modules.carry_forward.models import CarryForwardMatch
 from app.modules.matching.bank import build_bank_particulars
@@ -209,6 +210,11 @@ def list_all_carry_forward(db) -> dict:
 # ---------------------------------------------------------------------------
 # Rerun all
 # ---------------------------------------------------------------------------
+def _used_txns(bank_keyed: dict, used_bank: set) -> set:
+    """Transactions already settled, so another copy of the same bank line is not used again."""
+    return {t for t in (bank_txn_identity(bank_keyed[k]) for k in used_bank if k in bank_keyed) if t}
+
+
 def _match_evidence(db, actor_id: int | None) -> dict:
     """Match every carry forward entry of every date against all uploaded evidence.
 
@@ -233,6 +239,9 @@ def _match_evidence(db, actor_id: int | None) -> dict:
     cigarette_candidates: dict[date, set[int]] = {}
     seen_collection: set[int] = set()
     seen_cigarette: set[int] = set()
+    # The entries the saved reports show now. A file uploaded again for a date stores its entries
+    # again under new row ids, so a match kept for an older row id belongs to no entry any more.
+    live = {"collection": set(), "cigarette": set()}
 
     for report in reports:
         payload = report.payload or {}
@@ -243,6 +252,8 @@ def _match_evidence(db, actor_id: int | None) -> dict:
             return bank_key_of.get(bank_pool_id.get((upload_id, row_id)))
 
         for r in (payload.get("collection_details") or {}).get("rows") or []:
+            if isinstance(r.get("id"), int):
+                live["collection"].add(r["id"])
             bp = r.get("bank_particulars") or {}
             if bp.get("matched") is True:
                 if bp.get("rerun_all"):
@@ -257,6 +268,8 @@ def _match_evidence(db, actor_id: int | None) -> dict:
                 seen_collection.add(rid)
                 collection_candidates.setdefault(report.report_date, set()).add(rid)
         for e in (payload.get("cigarette_details") or {}).get("entries") or []:
+            if isinstance(e.get("row_id"), int):
+                live["cigarette"].add(e["row_id"])
             if e.get("bank_matched"):
                 if e.get("matched_rerun_all"):
                     continue
@@ -273,6 +286,15 @@ def _match_evidence(db, actor_id: int | None) -> dict:
     affected: set[date] = set()
     released = 0
     for m in db.query(CarryForwardMatch).all():
+        if m.row_id not in live.get(m.target, set()):
+            # Its entry was replaced by a new upload of that date: free the bank line / challan so
+            # the entry as it is stored now can match it (in this same run).
+            for day in (m.report_date, m.evidence_date):
+                if day:
+                    affected.add(day)
+            db.delete(m)
+            released += 1
+            continue
         if not m.evidence_key:
             continue
         same_day = used_bank if m.source == "bank_statement" else used_challan
@@ -306,7 +328,8 @@ def _match_evidence(db, actor_id: int | None) -> dict:
         rows = [r for r in rows if str(r.cheque_no or "").strip()]
         if not rows:
             continue
-        bank_pool = [r for k, r in bank_keyed.items() if k not in used_bank]
+        used_txns = _used_txns(bank_keyed, used_bank)
+        bank_pool = [r for k, r in bank_keyed.items() if k not in used_bank and bank_txn_identity(r) not in used_txns]
         challan_pool = [r for k, r in challan_keyed.items() if k not in used_challan]
         particulars = build_bank_particulars(rows, bank_pool, challan_pool, rerun=True)
         for row in rows:
@@ -366,7 +389,8 @@ def _match_evidence(db, actor_id: int | None) -> dict:
         )
         if not register_rows:
             continue
-        bank_pool = [r for k, r in bank_keyed.items() if k not in used_bank]
+        used_txns = _used_txns(bank_keyed, used_bank)
+        bank_pool = [r for k, r in bank_keyed.items() if k not in used_bank and bank_txn_identity(r) not in used_txns]
         outcome = build_cig_matches(register_rows, [], bank_pool, rerun=True)
         row_by_id = {r.id: r for r in register_rows}
         for entry in outcome["entries"]:

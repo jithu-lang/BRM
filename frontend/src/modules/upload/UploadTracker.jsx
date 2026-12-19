@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
 import { API_BASE, apiFetch } from '../../api/client'
@@ -47,6 +47,7 @@ const TRACKER_CSS = String.raw`
 .track-cell { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px; border: 0; border-radius: 10px; background: none; font: inherit; cursor: pointer; }
 .track-cell:hover { background: #f3f6fb; }
 .track-cell:focus-visible { outline: 0; box-shadow: 0 0 0 3px rgba(67, 138, 121, .3); }
+.track-cell.in-range { background: #f0f9f3; }
 .track-cell.selected { background: #e6f4ee; }
 .track-cell.today { background: #f8ead8; }
 
@@ -101,6 +102,8 @@ const TRACKER_CSS = String.raw`
 
 const pad2 = n => String(n).padStart(2, '0')
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
+const addDaysIso = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` }
+const minIso = (a, b) => (a < b ? a : b)
 const isSunday = iso => new Date(`${iso}T00:00:00`).getDay() === 0
 const SEG_COLORS = { bank_statement: '#8BAED9', collection_sheet: '#79BFAE', challan_statement: '#E8C77B', cig_receipt_sheet: '#B3A1D6', tmb_soa: '#9589CC', hdfc_soa: '#D99AB5' }
 // Ring segments: every file except the bank statements (those are the bars).
@@ -144,6 +147,8 @@ export default function UploadTracker({ onDateSelect }) {
   const { can } = useAuth()
   const {
     reportDate,
+    rangeDates,
+    rangeSpan,
     changeDate,
     uploading,
     dataVersion,
@@ -169,6 +174,23 @@ export default function UploadTracker({ onDateSelect }) {
 
   const month = (reportDate || todayIso()).slice(0, 7) // the month of the global date
   const [year, mon] = month.split('-').map(Number)
+  // The tracker follows the global date: a date range chosen at the top shows exactly those days
+  // (across months too); one date shows its whole month.
+  const sortedRange = useMemo(() => (rangeDates && rangeDates.length > 1 ? [...rangeDates].sort() : []), [rangeDates])
+  // Every day from the first to the last day picked (not only the days that already have reports).
+  const rangeFirst = sortedRange.length ? (rangeSpan?.start || sortedRange[0]) : ''
+  const rangeLast = sortedRange.length ? (rangeSpan?.end || sortedRange[sortedRange.length - 1]) : ''
+  const rangeSet = useMemo(() => {
+    const all = new Set()
+    for (let d = rangeFirst; d && d <= rangeLast && all.size < 400; d = addDaysIso(d, 1)) all.add(d)
+    return all
+  }, [rangeFirst, rangeLast])
+  const span = rangeFirst
+    ? { first: rangeFirst, last: rangeLast }
+    : { first: `${month}-01`, last: `${month}-${pad2(new Date(year, mon, 0).getDate())}` }
+  const spanLabel = rangeFirst
+    ? `${formatDay(rangeFirst, false)} – ${formatDay(rangeLast, false)} · ${rangeSet.size} days`
+    : new Date(year, mon - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
 
   const lastFetch = useRef(0)
@@ -185,17 +207,23 @@ export default function UploadTracker({ onDateSelect }) {
   useEffect(() => {
     if (uploading) return undefined // one refresh when the whole batch has finished, not one per file
     const controller = new window.AbortController()
-    const first = `${month}-01`
-    const last = `${month}-${pad2(new Date(year, mon, 0).getDate())}`
     setTrack(t => ({ ...t, loading: true, failed: false }))
     lastFetch.current = Date.now()
-    apiGet(`/api/bank-reconciliation/upload-status?start=${first}&end=${last}${location ? `&location=${encodeURIComponent(location)}` : ''}`, controller.signal)
-      .then(data => {
-        setTrack({ roles: data.roles || [], days: data.days || [], loading: false, failed: false })
+    // The status endpoint takes at most 31 days: a longer range is read in 31-day pieces.
+    const pieces = []
+    for (let from = span.first; from <= span.last;) {
+      const to = minIso(addDaysIso(from, 30), span.last)
+      pieces.push([from, to])
+      from = addDaysIso(to, 1)
+    }
+    const where = location ? `&location=${encodeURIComponent(location)}` : ''
+    Promise.all(pieces.map(([a, b]) => apiGet(`/api/bank-reconciliation/upload-status?start=${a}&end=${b}${where}`, controller.signal)))
+      .then(parts => {
+        setTrack({ roles: parts[0]?.roles || [], days: parts.flatMap(part => part.days || []), loading: false, failed: false })
       })
       .catch(error => { if (error?.name !== 'AbortError') setTrack(t => ({ ...t, loading: false, failed: error?.status || true })) })
     return () => controller.abort()
-  }, [month, year, mon, location, dataVersion, uploading, focusTick])
+  }, [span.first, span.last, location, dataVersion, uploading, focusTick])
 
   const { days } = track
   const roles = RING_KEYS.map(key => ({ key, label: ROLE_NAMES[key] }))
@@ -209,7 +237,7 @@ export default function UploadTracker({ onDateSelect }) {
         <div className="track-title">
           <h2>Upload tracker</h2>
           {/* the month of the date chosen at the top: change the date there */}
-          <span className="track-month">{new Date(year, mon - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span>
+          <span className={`track-month${rangeFirst ? ' is-range' : ''}`}>{spanLabel}</span>
           {location && <span className="track-location" title="Change it in the location bar at the top">📍 {location}</span>}
         </div>
         <div className="track-upload">
@@ -254,7 +282,7 @@ export default function UploadTracker({ onDateSelect }) {
               : `${dayLabel(day.date)}: ${barCount} of ${bars.length} bank statements and ${n} of ${roles.length} other files uploaded. Missing ${missingNames.join(', ')}`
             return (
               <button key={day.date} type="button"
-                className={`track-cell${sunday ? ' sun' : ''}${day.date === reportDate ? ' selected' : ''}${day.date === nowIso ? ' today' : ''}`}
+                className={`track-cell${sunday ? ' sun' : ''}${rangeSet.has(day.date) ? ' in-range' : ''}${day.date === reportDate ? ' selected' : ''}${day.date === nowIso ? ' today' : ''}`}
                 aria-label={label} title={label} aria-pressed={day.date === reportDate}
                 onClick={() => {
                   if (onDateSelect) {

@@ -45,6 +45,19 @@ def bank_signature(row: BankStatementRow) -> str:
     ))
 
 
+def bank_txn_identity(row: Any) -> tuple | None:
+    """The transaction a bank line records: its full UPI / NEFT id and its credit. Copies of one line
+    (plain table and TMB / HDFC table, or a re-uploaded file) share it."""
+    from app.common.money import alnum
+    from app.modules.matching.references import txn_reference
+    remarks = getattr(row, "remarks", None) or getattr(row, "particulars", None)
+    txn = txn_reference(remarks) if remarks else None
+    credit = to_float(getattr(row, "credit", None))
+    if not txn or not credit:
+        return None
+    return (alnum(txn), round(credit, 2))
+
+
 def challan_signature(row: ChallanRow) -> str:
     return "|".join((
         txt(row.cheque_no).lstrip("0"), txt(as_day(row.cheque_date)), amt(row.cheque_amount), txt(row.bank),

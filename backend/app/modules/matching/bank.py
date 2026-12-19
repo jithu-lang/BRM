@@ -45,6 +45,25 @@ def _bank_result(row: Any, entry: dict, group_total: float, parsed: dict | None,
     }
 
 
+def _txn_identity(entry: dict) -> tuple:
+    """One bank transaction, however many copies of its line are pooled (the same line can sit in
+    the plain bank statement table and in the TMB / HDFC table, or in a re-uploaded file). A UPI /
+    NEFT / IMPS id is unique, so the full id plus the credit identifies the transaction."""
+    return (alnum(entry["txn"]), round(entry["credit"], 2))
+
+
+def _distinct(entries: list[dict]) -> list[dict]:
+    """Copies of one transaction collapse onto the first one."""
+    seen: set = set()
+    out = []
+    for entry in entries:
+        ident = _txn_identity(entry)
+        if ident not in seen:
+            seen.add(ident)
+            out.append(entry)
+    return out
+
+
 def build_bank_particulars(
     collection_rows: list[Any],
     bank_rows: list[Any],
@@ -189,10 +208,11 @@ def build_bank_particulars(
                 matched_group_transactions[key] = entry
 
             amount_matches = abs(entry["credit"] - group_total) <= AMOUNT_TOLERANCE
-            amount_candidates = [
+            # Copies of the same transaction are not "more than one credit".
+            amount_candidates = _distinct([
                 candidate for candidate in by_last4.get(code, [])
                 if abs(candidate["credit"] - group_total) <= AMOUNT_TOLERANCE
-            ]
+            ])
             ambiguous = len(amount_candidates) > 1
             is_matched = amount_matches and not ambiguous
             info = _bank_result(
@@ -215,6 +235,8 @@ def build_bank_particulars(
     # Rerun: validate the still-unmatched entries again using the dates.
     # ------------------------------------------------------------------
     used_bank_ids = {p["bank_row_id"] for p in result.values() if p.get("matched") and p.get("bank_row_id") is not None}
+    # A transaction settled in the first pass is used, whichever copy of its line was picked.
+    used_txns = {_txn_identity(e) for e in bank_index if getattr(e["row"], "id", None) in used_bank_ids}
     group_choice: dict[str, dict] = {}
     for row in collection_rows:
         info = result.get(row.id)
@@ -236,10 +258,11 @@ def build_bank_particulars(
             else:
                 day_month = (parsed["day"], parsed["month"])
                 candidates = [e for e in by_last4.get(parsed["last4"], []) if day_month in e["dates"]]
-                free = [e for e in candidates if getattr(e["row"], "id", None) not in used_bank_ids]
+                free = [e for e in candidates
+                        if getattr(e["row"], "id", None) not in used_bank_ids and _txn_identity(e) not in used_txns]
                 # Same rule as every module: the amount must be equal too. The date only chooses
                 # between credits that already agree on the last 4 digits and the amount.
-                pick = [e for e in free if abs(e["credit"] - group_total) <= AMOUNT_TOLERANCE]
+                pick = _distinct([e for e in free if abs(e["credit"] - group_total) <= AMOUNT_TOLERANCE])
                 if len(pick) != 1:
                     info["reason"] = (
                         f"Rerun: no bank credit ending {parsed['last4']} dated {parsed['date']} for {group_total:,.2f}"
@@ -250,6 +273,7 @@ def build_bank_particulars(
                 entry = pick[0]
                 group_choice[key] = entry
                 used_bank_ids.add(getattr(entry["row"], "id", None))
+                used_txns.add(_txn_identity(entry))
             result[row.id] = _bank_result(
                 row, entry, group_total, parsed, status="matched", matched=True,
                 matched_by=f"Rerun · last 4 ({parsed['last4']}) + amount + date ({parsed['date']})",
