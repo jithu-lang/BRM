@@ -353,15 +353,11 @@ export default function MatchDesk() {
   const bCols = useMemo(() => bankColumns(matchedMode, esMode ? null : actions, esMode), [matchedMode, esMode, can.edit, can.admin, decorateRow, deletingEntry])
   const kCols = useMemo(() => bookColumns(matchedMode, actions, bookSource === 'all'), [matchedMode, bookSource, can.edit, can.admin, decorateRow, deletingEntry])
 
-  // Matched face: one search / sort for the pairs, so the rows stay side by side.
+  // Keep pair sorting aligned, while each table searches its own rows independently.
   const [pairSort, setPairSort] = useState({ side: null, key: null, dir: 'asc' })
-  const bankSS = useSearchSort(bankRowsBase, bCols, paired ? '' : bankQuery)
-  const bookSS = useSearchSort(bookRowsBase, kCols, paired ? '' : bookQuery)
   const pairedRows = useMemo(() => {
     if (!paired) return null
-    const q = (bankQuery || bookQuery).trim().toLowerCase()
     let idx = pairList.map((_, i) => i)
-    if (q) idx = idx.filter(i => [...bCols.map(c => c.text?.(bankRowsBase[i])), ...kCols.map(c => c.text?.(bookRowsBase[i]))].join(' ').toLowerCase().includes(q))
     if (pairSort.key) {
       const cols = pairSort.side === 'bank' ? bCols : kCols
       const rows = pairSort.side === 'bank' ? bankRowsBase : bookRowsBase
@@ -369,9 +365,11 @@ export default function MatchDesk() {
       idx = sorted.map(r => r.pairIndex)
     }
     return { bank: idx.map(i => bankRowsBase[i]), books: idx.map(i => bookRowsBase[i]) }
-  }, [paired, pairList, bankQuery, bookQuery, pairSort, bCols, kCols])
-  const bankShown = paired ? pairedRows.bank : bankSS.shown
-  const bookShown = paired ? pairedRows.books : bookSS.shown
+  }, [paired, pairList, pairSort, bCols, kCols])
+  const bankSS = useSearchSort(paired ? pairedRows.bank : bankRowsBase, bCols, bankQuery)
+  const bookSS = useSearchSort(paired ? pairedRows.books : bookRowsBase, kCols, bookQuery)
+  const bankShown = bankSS.shown
+  const bookShown = bookSS.shown
   const sortFor = side => (paired
     ? { sort: pairSort.side === side ? pairSort : { key: null, dir: 'asc' },
         onSort: key => setPairSort(prev => (prev.side === side && prev.key === key ? { side, key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { side, key, dir: 'asc' })) }
@@ -519,26 +517,6 @@ export default function MatchDesk() {
     return () => window.removeEventListener('keydown', onKey)
   }) // re-bound each render: always sees the current pair
 
-  // Both tables scroll together on the Matched face.
-  const bankTable = useRef(null)
-  const bookTable = useRef(null)
-  // Matched / Excess-Shortage: the two tables scroll as one. The table being scrolled leads (set on
-  // its first scroll event, kept until it has been still for a moment); the other follows in the
-  // same frame, instantly (no smooth scrolling), and its own scroll events are ignored meanwhile.
-  const leader = useRef({ side: null, timer: 0 })
-  const syncFrom = from => () => {
-    if (!paired) return
-    const lead = leader.current
-    if (lead.side && lead.side !== from) return // the follower moving: not a new scroll
-    lead.side = from
-    window.clearTimeout(lead.timer)
-    lead.timer = window.setTimeout(() => { lead.side = null }, 140)
-    const a = from === 'bank' ? bankTable.current : bookTable.current
-    const b = from === 'bank' ? bookTable.current : bankTable.current
-    if (!a || !b) return
-    if (b.scrollTop !== a.scrollTop) b.scrollTop = a.scrollTop
-  }
-
   // ---- Layout: books on the left and the bank statement on the right, or swapped (remembered);
   // resize with the divider
   const [swapped, setSwapped] = useState(() => { try { return window.localStorage.getItem('brm-compare-swapped') === '1' } catch { return false } })
@@ -618,7 +596,7 @@ export default function MatchDesk() {
         <div className={`cmp-tablebar desk-tools cmp-${side}`}>
           <span className="cmp-tb-left">
             <span className="cmp-tb-name" data-tip={isBank ? 'Bank statement' : 'Books'}><Icon name={isBank ? 'bank' : 'layers'} size={18} /></span>
-            <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search the pairs…' : 'Search…'} label={`Search ${title}`} />
+            <SearchToggle value={query} onChange={isBank ? setBankQuery : setBookQuery} placeholder={paired ? 'Search this table…' : 'Search…'} label={`Search ${title}`} />
             {query.trim() && <span className="desk-count search-count">{rows.length.toLocaleString('en-IN')} {rows.length === 1 ? 'result' : 'results'}</span>}
           </span>
           {!isBank && <DateRangeButton singlePill splitToday calendarStrip datesValue={bookDays} onDatesChange={next => setBookDays(next.length ? next : pageDays)} loading={books.loading} />}
@@ -638,11 +616,11 @@ export default function MatchDesk() {
     <section key="bank" className={`compare-box desk-panel face-${faceKey}`} aria-label="Bank statement">
       {bankBar.bar}
       {bank.error && <div className="notice warn slim">{bank.error}</div>}
-      <DeskTable ref={bankTable} id={`bank-${faceKey}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
+      <DeskTable id={`bank-${faceKey}`} columns={bCols} rows={bankShown} {...sortFor('bank')}
         rowKey={r => r.key} rowTone={() => (matchedMode ? 'ok' : esMode ? 'warn' : 'bad')} marks={marks.bank} dim={!paired && Boolean(sel)} paired={paired}
         onRowDragOver={onBankDragOver} onRowDrop={onBankDrop}
         isDropTarget={r => dropHoverKey === r.key || dropGroup?.line.key === r.key}
-        onRowClick={click('bank')} focusKey={focus.bank} onScroll={syncFrom('bank')} loading={bank.loading}
+        onRowClick={click('bank')} focusKey={focus.bank} loading={bank.loading}
         rowTip={r => [`${niceDate(r.date)} · ${formatAmount(r.amount)}`, [r.remarks, r.chq && `Chq ${r.chq}`, r.collection && `Collection ${r.collection}`, r.stub && 'This line is outside the selected dates'].filter(Boolean).join('\n'), matchedMode ? 'ok' : esMode ? 'warn' : 'bad']}
         emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every bank line of these dates is matched.'} />
     </section>
@@ -650,10 +628,10 @@ export default function MatchDesk() {
   const bookPanel = (
     <section key="books" className={`compare-box desk-panel face-${faceKey}`} aria-label={`${face} book entries`}>
       {booksBar.bar}
-      <DeskTable ref={bookTable} id={`books-${faceKey}`} columns={kCols} rows={bookShown} {...sortFor('books')}
+      <DeskTable id={`books-${faceKey}`} columns={kCols} rows={bookShown} {...sortFor('books')}
         rowKey={r => r.key} rowTone={r => (r.reversed ? 'reversed' : esMode ? 'warn' : r.tone)} marks={marks.books} dim={!paired && Boolean(sel)} paired={paired}
         canDragRow={() => can.edit && !paired} onRowDragStart={onBookDragStart} onRowDragEnd={onBookDragEnd}
-        onRowClick={click('books')} focusKey={focus.books} onScroll={syncFrom('books')} loading={books.loading}
+        onRowClick={click('books')} focusKey={focus.books} loading={books.loading}
         rowTip={r => [`${sourceOf(r.source).label} · ${esMode ? face : r.status || face}`, matchedMode ? [r.link?.how, r.link?.uid && `Match id ${r.link.uid}`, r.link?.note].filter(Boolean).join('\n') : r.reason, esMode ? 'warn' : r.tone]}
         emptyText={matchedMode ? 'No matched pairs for these dates.' : esMode ? 'No excess or shortage for these dates.' : 'Every book entry of these dates is matched.'} />
     </section>
