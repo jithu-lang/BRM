@@ -463,18 +463,32 @@ export default function MatchDesk() {
   // Both tables scroll together on the Matched face.
   const bankTable = useRef(null)
   const bookTable = useRef(null)
-  const syncing = useRef(false)
+  // Matched / Excess-Shortage: the two tables scroll as one. The table being scrolled leads (set on
+  // its first scroll event, kept until it has been still for a moment); the other follows in the
+  // same frame, instantly (no smooth scrolling), and its own scroll events are ignored meanwhile.
+  const leader = useRef({ side: null, timer: 0 })
   const syncFrom = from => () => {
-    if (!paired || syncing.current) return
+    if (!paired) return
+    const lead = leader.current
+    if (lead.side && lead.side !== from) return // the follower moving: not a new scroll
+    lead.side = from
+    window.clearTimeout(lead.timer)
+    lead.timer = window.setTimeout(() => { lead.side = null }, 140)
     const a = from === 'bank' ? bankTable.current : bookTable.current
     const b = from === 'bank' ? bookTable.current : bankTable.current
     if (!a || !b) return
-    syncing.current = true
-    b.scrollTop = a.scrollTop
-    window.requestAnimationFrame(() => { syncing.current = false })
+    if (b.scrollTop !== a.scrollTop) b.scrollTop = a.scrollTop
   }
 
-  // ---- Layout: books always on the left, the bank statement on the right; resize with the divider
+  // ---- Layout: books on the left and the bank statement on the right, or swapped (remembered);
+  // resize with the divider
+  const [swapped, setSwapped] = useState(() => { try { return window.localStorage.getItem('brm-compare-swapped') === '1' } catch { return false } })
+  const toggleSwap = () => {
+    const next = !swapped
+    try { window.localStorage.setItem('brm-compare-swapped', next ? '1' : '0') } catch { /* private mode */ }
+    setSwapped(next)
+    setSplit(s => 100 - s) // each table keeps its width on its new side
+  }
   const [split, setSplit] = useState(readSplit)
   const gridRef = useRef(null)
   const startDivider = e => {
@@ -588,24 +602,30 @@ export default function MatchDesk() {
   return (
     <div className={`match-desk face-${faceKey} ${(!matchedMode && (sel || revSel)) || activePair ? 'has-dock' : ''}`}>
       <div className="cmp-head">
-        <div className="cmp-tabrow" style={columnsStyle}>
-          {booksBar.tabs}
-          <span aria-hidden="true" />
-          {bankBar.tabs}
+        <div className="cmp-tabrow" style={{ gridTemplateColumns: `minmax(0, ${split}fr) 60px minmax(0, ${100 - split}fr)` }}>
+          {swapped ? bankBar.tabs : booksBar.tabs}
+          {/* swap: the two tables (with their bars) change sides */}
+          <span className="cmp-swap-cell">
+            <button type="button" className="cmp-swap" onClick={toggleSwap} aria-pressed={swapped}
+              data-tip={swapped ? 'Books on the left, bank statement on the right' : 'Bank statement on the left, books on the right'} aria-label="Swap the two tables">
+              <Icon name="swap" size={18} />
+            </button>
+          </span>
+          {swapped ? booksBar.tabs : bankBar.tabs}
         </div>
         {/* Mismatch / Match / Excess-Shortage: centred, just above the tables */}
         <div className="cmp-center"><FaceSwitch /><span className="cmp-hint">{hint}</span></div>
       </div>
 
       <div className="desk-grid" ref={gridRef} style={columnsStyle}>
-        {bookPanel}
+        {swapped ? bankPanel : bookPanel}
         <div className="cmp-divider" role="separator" aria-orientation="vertical" aria-label="Resize the two tables" tabIndex={0}
           title="Drag to resize · double-click for equal size" onPointerDown={startDivider}
           onDoubleClick={() => { setSplit(50); try { window.localStorage.setItem(SPLIT_KEY, '50') } catch { /* ignore */ } }}
           onKeyDown={e => { if (e.key === 'ArrowLeft') setSplit(s => Math.max(30, s - 2)); if (e.key === 'ArrowRight') setSplit(s => Math.min(70, s + 2)) }}>
           <span />
         </div>
-        {bankPanel}
+        {swapped ? bookPanel : bankPanel}
       </div>
 
       {/* Dock: the pair under review */}

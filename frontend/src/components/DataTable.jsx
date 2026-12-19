@@ -5,6 +5,8 @@ import { formatDay } from '../lib/dates'
 import { ToolButton } from './Icons'
 import SearchToggle from './SearchToggle'
 import { useProgressive } from '../lib/progressive'
+import { useMatchOptional } from '../modules/matching/MatchContext'
+import { applyManualMatches } from '../modules/matching/manualOverlay'
 import { comparisonRowProps, moduleRecordKey, useRecordJump, useRecordNavigation } from '../modules/matching/RecordNavigation'
 
 // Shown first when several report dates are viewed together.
@@ -42,7 +44,12 @@ export default function DataTable({
   const csvColumns = datedRows && baseCsvColumns && !baseCsvColumns.some(([label]) => /report date/i.test(label))
     ? [['Report Date', r => r.report_date], ...baseCsvColumns] : baseCsvColumns
   // Staged (unsaved) edits are shown on their rows.
-  const rows = useMemo(() => (decorate ? baseRows.map(decorate) : baseRows), [baseRows, decorate])
+  // Matches / corrections made on the Compare page show in this module too.
+  const matchCtx = useMatchOptional()
+  const rows = useMemo(() => {
+    const manualRows = applyManualMatches(baseRows, matchCtx?.byBook, matchCtx?.byBank)
+    return decorate ? manualRows.map(decorate) : manualRows
+  }, [baseRows, decorate, matchCtx?.byBook, matchCtx?.byBank])
   const reportVisible = useRef(onVisibleRows)
   reportVisible.current = onVisibleRows
   const [search, setSearch] = useState('')

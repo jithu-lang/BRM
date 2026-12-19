@@ -5,6 +5,7 @@ import { CIG_COLUMNS, CSV_COLUMNS } from '../../components/collectionColumns'
 import { buildCigRows } from '../../lib/rows'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
+import { useMatch } from '../matching/MatchContext'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 import { SaveChangesButton } from '../../components/PendingChanges'
 import { BANK_ACCOUNTS } from '../../app/constants'
@@ -40,7 +41,8 @@ export function RegisterReceipts({ source = 'register', onSource }) {
   const { cigEntries = [], rowById, deletingEntry, deleteEntry, setEditing, result, restoring, goUpload } = useReport()
   const tableRows = useMemo(() => buildCigRows(cigEntries, rowById), [cigEntries, rowById])
   const columns = can.edit ? [...CIG_COLUMNS, editColumn(setEditing), deleteColumn(deleteEntry, deletingEntry)] : CIG_COLUMNS
-  const unmatched = cigEntries.filter(entry => !entry.bank_matched && !entry.pending).length
+  const { byBook } = useMatch() // matched by hand on the Compare page: not a mismatch any more
+  const unmatched = cigEntries.filter(entry => !entry.bank_matched && !entry.pending && !byBook.has(`receipt:${entry.row_id}`)).length
 
   return <section className="panel register-panel">
     <ModuleHeader title="Receipt register" subtitle="Receipt register entries linked to their food collection and bank records. Hover a reference for how it matched."

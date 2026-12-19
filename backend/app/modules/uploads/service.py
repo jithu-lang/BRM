@@ -38,6 +38,11 @@ def store_upload(db, actor, filename: str, content: bytes, fallback_date: date, 
         for sheet_index, doc in enumerate(documents):
             upload_id = str(uuid.uuid4())
             role = doc["role"]
+            # The same entry twice in the file (every business field equal) is stored once.
+            records, in_file_duplicates = merge.dedupe_records(role, doc["records"])
+            if in_file_duplicates:
+                logger.info("upload %s: %s duplicate %s rows dropped", filename, in_file_duplicates, role)
+                doc = {**doc, "records": records}
             # One business date per row, using this role's precedence (as report filtering does).
             dates = merge.document_dates(doc, fallback_date)
             primary_date = min(dates)
@@ -46,7 +51,7 @@ def store_upload(db, actor, filename: str, content: bytes, fallback_date: date, 
             duplicates = 0
             if mode == "merge":
                 existing, _ = merge.current_rows(db, role, dates)
-                duplicates = len(existing) - len(carried)
+                duplicates = max(len(existing) - len(carried), 0)
             db.add(UploadedFile(upload_id=upload_id, original_filename=filename, stored_filename=stored_name,
                                 file_type=filename.rsplit('.', 1)[-1].lower(), file_size=len(content),
                                 uploaded_at=datetime.now(timezone.utc), role=role,
@@ -71,6 +76,7 @@ def store_upload(db, actor, filename: str, content: bytes, fallback_date: date, 
             results.append({"upload_id": upload_id, "role": role, "role_label": ROLE_LABELS[role],
                             "sheet_name": doc["sheet_name"], "row_count": len(doc["records"]),
                             "mode": mode, "merged_rows": len(carried), "duplicate_rows": duplicates,
+                            "duplicates_removed": in_file_duplicates,
                             "report_dates": [d.isoformat() for d in sorted(dates)], "report_date": primary_date.isoformat()})
         db.flush()
         audit.record(db, actor.actor if actor else None, "upload.create", entity_type="file", entity_id=results[0]["upload_id"],

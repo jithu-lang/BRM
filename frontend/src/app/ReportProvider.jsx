@@ -512,7 +512,8 @@ export function ReportProvider({ children }) {
           const merged = d.mode === 'merge' && Number(d.merged_rows) ? ` + ${Number(d.merged_rows).toLocaleString('en-IN')} kept${Number(d.duplicate_rows) ? ` (${Number(d.duplicate_rows).toLocaleString('en-IN')} duplicates once)` : ''}` : ''
           const replaced = d.mode === 'replace' ? ' · replaced earlier entries' : ''
           const where = docs.length > 1 || (d.skipped_sheets || []).length ? ` · sheet ${d.sheet_name}${(d.skipped_sheets || []).length ? ` (not imported: ${d.skipped_sheets.join(', ')})` : ''}` : ''
-          return `${d.role_label}: ${Number(d.row_count || 0).toLocaleString('en-IN')} rows${merged}${replaced}${where}`
+          const dropped = Number(d.duplicates_removed) ? ` (${Number(d.duplicates_removed).toLocaleString('en-IN')} duplicate ${Number(d.duplicates_removed) === 1 ? 'row' : 'rows'} in the file taken once)` : ''
+          return `${d.role_label}: ${Number(d.row_count || 0).toLocaleString('en-IN')} rows${dropped}${merged}${replaced}${where}`
         }).join('\n')
         patch(i, {
           status: 'ok', kind: docs.map(d => d.role_label).join(', '), role_label: docs.map(d => d.role_label).join(', '),

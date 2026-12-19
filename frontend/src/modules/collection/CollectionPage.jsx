@@ -5,6 +5,7 @@ import { COLLECTION_COLUMNS_WITH_SALESMAN, CSV_COLUMNS_WITH_SALESMAN } from '../
 import { formatAmount } from '../../lib/format'
 import { useReport } from '../../app/ReportProvider'
 import { useAuth } from '../../auth/AuthProvider'
+import { useMatch } from '../matching/MatchContext'
 import { deleteColumn, editColumn } from '../../components/EditEntryDialog'
 import { SaveChangesButton } from '../../components/PendingChanges'
 
@@ -13,7 +14,8 @@ import { SaveChangesButton } from '../../components/PendingChanges'
 export default function CollectionPage() {
   const { can } = useAuth()
   const { details, rows, collectedTotal, documentTotal, deletingEntry, deleteEntry, setEditing } = useReport()
-  const unmatched = rows.filter(r => r.bank_particulars?.matched === false).length
+  const { byBook } = useMatch() // matched by hand on the Compare page: not a mismatch any more
+  const unmatched = rows.filter(r => r.bank_particulars?.matched === false && !byBook.has(`collection:${r.id}`)).length
   return (
     <section className="panel register-panel">
       <ModuleHeader

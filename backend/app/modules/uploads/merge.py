@@ -9,8 +9,8 @@ linked to the date. A new upload becomes the latest for its dates, so:
            the new file repeats; nothing is counted twice and nothing is lost
 
 Duplicates are compared on every business field of the row (not row number, sheet name or the raw
-cell copy). Each new row cancels at most one identical existing row, so two genuine identical
-entries in both files stay two entries.
+cell copy). An entry is kept once: identical rows inside one file are read once (dedupe_records),
+and in a merge an existing entry the new file repeats, or that is already kept, is not copied again.
 
 The upload page asks Merge or Replace only when duplicates were found; otherwise it merges
 without asking (the new entries are simply added).
@@ -18,7 +18,6 @@ without asking (the new entries are simply added).
 from __future__ import annotations
 
 import re
-from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -83,6 +82,23 @@ def row_key(row, fields: list[str]) -> tuple:
     return tuple(_norm(getattr(row, field, None)) for field in fields)
 
 
+def dedupe_records(role: str, records: list[dict]) -> tuple[list[dict], int]:
+    """The file's rows with identical entries (every business field equal) kept once, in file
+    order; and how many copies were dropped."""
+    if not records:
+        return records, 0
+    fields = compared_fields(role, records)
+    seen: set[tuple] = set()
+    kept: list[dict] = []
+    for values in records:
+        key = record_key(values, fields)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(values)
+    return kept, len(records) - len(kept)
+
+
 def current_uploads(db, role: str, days: set[date]) -> dict[date, UploadedFile]:
     """date -> latest upload of this document type linked to it."""
     if not days:
@@ -114,14 +130,10 @@ def compare(db, doc: dict, fallback: date) -> dict:
     role = doc["role"]
     days = document_dates(doc, fallback)
     existing, uploads = current_rows(db, role, days)
-    fields = compared_fields(role, doc["records"])
-    new_counts = Counter(record_key(r, fields) for r in doc["records"])
-    duplicates = 0
-    for row in existing:
-        key = row_key(row, fields)
-        if new_counts[key] > 0:
-            new_counts[key] -= 1
-            duplicates += 1
+    records, in_file = dedupe_records(role, doc["records"])
+    fields = compared_fields(role, records)
+    new_keys = {record_key(r, fields) for r in records}
+    duplicates = sum(1 for row in existing if row_key(row, fields) in new_keys)
     return {
         "role": role,
         "role_label": ROLE_LABELS.get(role, role),
@@ -129,9 +141,10 @@ def compare(db, doc: dict, fallback: date) -> dict:
         "dates": [d.isoformat() for d in sorted(days)],
         "existing_files": [u.original_filename for u in uploads],
         "existing_rows": len(existing),
-        "new_rows": len(doc["records"]),
+        "new_rows": len(records),
         "duplicate_rows": duplicates,
-        "added_rows": len(doc["records"]) - duplicates,
+        "duplicates_in_file": in_file,
+        "added_rows": max(len(records) - duplicates, 0),
     }
 
 
@@ -144,13 +157,13 @@ def rows_to_carry_over(db, doc: dict, fallback: date) -> list[dict]:
     if not existing:
         return []
     fields = compared_fields(role, doc["records"])
-    new_counts = Counter(record_key(r, fields) for r in doc["records"])
+    seen = {record_key(r, fields) for r in doc["records"]}  # the new file's entries are kept from it
     columns = [c.name for c in ROLE_MODELS[role].__table__.columns if c.name not in ("id", "upload_id")]
     kept = []
     for row in existing:
         key = row_key(row, fields)
-        if new_counts[key] > 0:
-            new_counts[key] -= 1  # the new file repeats this entry: keep the new copy only
-            continue
+        if key in seen:
+            continue  # the new file repeats this entry, or it is already kept: one copy only
+        seen.add(key)
         kept.append({name: getattr(row, name, None) for name in columns})
     return kept

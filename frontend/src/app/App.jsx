@@ -69,19 +69,6 @@ function ModuleView({ moduleKey, compare = false }) {
   }
 }
 
-// Upload from anywhere: the files are compared with the bank statement, then the mismatches show.
-function TopUpload() {
-  const { processFiles, uploading, busy } = useReport()
-  const input = useRef(null)
-  return (
-    <>
-      <input ref={input} type="file" multiple accept=".csv,.xlsx,.xls" hidden onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; if (files.length) processFiles(files) }} />
-      <button type="button" className="lime-btn top-upload" disabled={uploading || busy} onClick={() => input.current?.click()} title="Upload account book / ERP files and bank statements">
-        <Icon name="upload" size={18} /> {uploading ? 'Uploading…' : 'Upload'}
-      </button>
-    </>
-  )
-}
 
 // Avatar menu: who is signed in, account / admin pages, sign out.
 function AccountMenu({ user, can, setView, logout }) {
@@ -212,7 +199,6 @@ function Shell() {
               <Icon name="chevron" size={15} className="pill-caret" />
             </label>
           )}
-          {can.edit && <TopUpload />}
           <button type="button" className="round-btn" aria-label="Search this page (Ctrl+F)" title="Search (Ctrl+F)" onClick={openFind}><Icon name="search" /></button>
           <Notifications uploadedCount={uploadedCount} effectiveEdits={effectiveEdits} message={message} error={error} setView={setView} />
           <AccountMenu user={user} can={can} setView={setView} logout={logout} />

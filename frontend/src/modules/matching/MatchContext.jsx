@@ -54,6 +54,7 @@ export function MatchProvider({ children }) {
 
   const byBook = useMemo(() => new Map(manual.map(m => [m.book.key, m])), [manual])
   const bankKeys = useMemo(() => new Set(manual.map(m => `${m.bank.source}:${m.bank.id}`)), [manual])
+  const byBank = useMemo(() => new Map(manual.map(m => [`${m.bank.source}:${m.bank.id}`, m])), [manual])
 
   // book: list item of the books side; line: bank line of the bank side.
   // journal: { date, party, ref, amount } — the corrected entry ("Create new entry"); the original is
@@ -85,9 +86,9 @@ export function MatchProvider({ children }) {
   }, [manual])
 
   const value = useMemo(() => ({
-    mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, clearLastAction: () => setLastAction(null),
+    mode, setMode, flip, manual, byBook, byBank, bankKeys, manualError, createMatch, removeMatch, lastAction, clearLastAction: () => setLastAction(null),
     seenAt, unseenCount, markMatchesSeen,
-  }), [mode, setMode, flip, manual, byBook, bankKeys, manualError, createMatch, removeMatch, lastAction, seenAt, unseenCount, markMatchesSeen])
+  }), [mode, setMode, flip, manual, byBook, byBank, bankKeys, manualError, createMatch, removeMatch, lastAction, seenAt, unseenCount, markMatchesSeen])
   return <MatchCtx.Provider value={value}>{children}</MatchCtx.Provider>
 }
 
@@ -95,4 +96,9 @@ export function useMatch() {
   const ctx = useContext(MatchCtx)
   if (!ctx) throw new Error('useMatch must be used inside <MatchProvider>')
   return ctx
+}
+
+// For shared tables that may also render outside the provider.
+export function useMatchOptional() {
+  return useContext(MatchCtx)
 }

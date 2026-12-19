@@ -76,8 +76,6 @@ export default function TallyPage() {
   })
   const [matchesVersion, setMatchesVersion] = useState(0)
   const dayKey = pageDays.join(',')
-  const shownRows = useMemo(() => (wholeWorkbook ? matches.rows
-    : matches.rows.filter(row => dayKey.split(',').includes(String(row.voucher_date || '').slice(0, 10)))), [matches.rows, wholeWorkbook, dayKey])
 
   const [editingRow, setEditingRow] = useState(null)
   const [chequeDraft, setChequeDraft] = useState('')
@@ -129,6 +127,10 @@ export default function TallyPage() {
   ) || sheets[0]
 
   const activeSheetIndex = activeSheet ? sheets.indexOf(activeSheet) : -1
+  // _bookKey: the row's key in the Compare page's manual matches (latest workbook, sheet, position)
+  const keyedRows = useMemo(() => matches.rows.map((row, position) => ({ ...row, _bookKey: `tally:${selectedUploadId}:${activeSheetIndex}:${row.index ?? position}` })), [matches.rows, selectedUploadId, activeSheetIndex])
+  const shownRows = useMemo(() => (wholeWorkbook ? keyedRows
+    : keyedRows.filter(row => dayKey.split(',').includes(String(row.voucher_date || '').slice(0, 10)))), [keyedRows, wholeWorkbook, dayKey])
 
   // Fetch the latest matching results for the selected workbook sheet.
   useEffect(() => {

@@ -4,7 +4,10 @@ import { NAV } from '../app/constants'
 import { formatDay, shiftDay, todayIso, validIso } from '../lib/dates'
 
 import Icon from './Icons'
-import ReportDateStrip from './ReportDateStrip'
+import RangeWheelPicker from './RangeWheelPicker'
+import DateWheel from './DateWheel'
+
+const monthLabel = iso => new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
 
 // Opens the page search (the top bar's search button; Ctrl+F does the same).
 export function openFind() { window.dispatchEvent(new window.CustomEvent('brm-open-find')) }
@@ -78,19 +81,11 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
   const changeDate = controlled ? day => onDatesChange([day]) : report.changeDate
   const rangeLoading = controlled ? Boolean(controlLoading) : report.rangeLoading
   const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState('range')
-  const [from, setFrom] = useState(() => shiftDay(reportDate, -6))
-  const [to, setTo] = useState(reportDate)
-  const [picked, setPicked] = useState(() => new Set(rangeDates))
-  const [note, setNote] = useState('')
   const boxRef = useRef(null)
   const saved = useMemo(() => [...dates].sort((a, b) => a.date.localeCompare(b.date)), [dates])
 
   useEffect(() => {
     if (!open) return undefined
-    setPicked(new Set(rangeDates.length ? rangeDates : [reportDate]))
-    setFrom(rangeDates.length > 1 ? rangeDates[0] : shiftDay(reportDate, -6))
-    setTo(reportDate)
     const onDown = e => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
     const onKey = e => {
       if (e.key !== 'Escape') return
@@ -103,19 +98,22 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
 
   function apply(list) {
     const days = [...new Set(list)].filter(validIso).sort()
-    if (!days.length) { setNote('No saved report dates in that selection.'); return }
-    setNote('')
+    if (!days.length) return
     setOpen(false)
     if (controlled) { setRangeDates(days); return }
     if (days.length === 1) { setRangeDates([]); changeDate(days[0]); return }
     setRangeDates(days)
   }
   const inRange = (start, end) => saved.filter(d => d.date >= start && d.date <= end).map(d => d.date)
-  const quick = (label, start, end) => <button type="button" className="chip" onClick={() => { setFrom(start); setTo(end); apply(inRange(start, end)) }}>{label}</button>
-  const today = todayIso()
-  const monthStart = `${today.slice(0, 7)}-01`
-  const lastMonthEnd = shiftDay(monthStart, -1)
-  const lastMonthStart = `${lastMonthEnd.slice(0, 7)}-01`
+  // A range from the date wheel: every day of it for a table's own dates; the saved report dates of
+  // it for the page date (every day when none of them is saved yet).
+  const applyRange = (start, end) => {
+    const every = []
+    for (let d = start; d <= end && every.length < 400; d = shiftDay(d, 1)) every.push(d)
+    if (controlled) { apply(every); return }
+    const savedDays = inRange(start, end)
+    apply(savedDays.length ? savedDays : every)
+  }
 
   const label = rangeActive
     ? shortRange(rangeDates[0], rangeDates[rangeDates.length - 1])
@@ -125,12 +123,14 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
       {singlePill ? (
         <div className={`table-date-pill${splitToday ? ' split-today' : ''}`} role="group" aria-label="Filter by date">
           {/* splitToday: the ‹ date › part in its own pill, Today beside it (Compare) */}
-          <span className="table-date-main">
-            <button type="button" className="table-date-step" aria-label="Previous date" onClick={() => changeDate(shiftDay(reportDate, -1))}>‹</button>
-            <button type="button" className={`table-date-current ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="dialog" aria-expanded={open}>
-              <Icon name="calendar" size={15} /> {rangeLoading ? 'Loading dates…' : rangeActive ? label : formatDay(reportDate, false)}
+          <span className="table-date-main dw-main">
+            {/* the date wheel: scroll / drag to turn, click a day, Shift + click (or hold) for a range */}
+            <DateWheel focus={reportDate} selected={rangeActive ? rangeDates : [reportDate]} label={rangeActive ? label : formatDay(reportDate, false)}
+              onPick={day => changeDate(day)} onRange={applyRange} onOpen={() => setOpen(o => !o)} />
+            <button type="button" className={`table-date-current dw-label ${rangeActive ? 'active' : ''}`} onClick={() => setOpen(o => !o)} aria-haspopup="dialog" aria-expanded={open}
+              data-tip="Open the calendar">
+              {rangeLoading ? 'Loading…' : rangeActive ? label : monthLabel(reportDate)}
             </button>
-            <button type="button" className="table-date-step" aria-label="Next date" onClick={() => changeDate(shiftDay(reportDate, 1))}>›</button>
           </span>
           <button type="button" className="table-date-today" disabled={reportDate === todayIso() && !rangeActive} onClick={() => changeDate(todayIso())}>Today</button>
         </div>
@@ -140,60 +140,10 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
         </button>
       )}
       {rangeActive && !singlePill && <button type="button" className="range-clear" onClick={() => setRangeDates([])} title="Back to the single report date">✕ Single date</button>}
-      {open && calendarStrip && (
-        <div className="range-popover report-range-popover" role="dialog" aria-label="Choose report date range">
-          <ReportDateStrip current={reportDate} applied={rangeDates} saved={saved} onApply={apply} />
-        </div>
-      )}
-      {open && !calendarStrip && (
-        <div className="range-popover" role="dialog" aria-label="Choose report dates">
-          <div className="range-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'range'} className={tab === 'range' ? 'active' : ''} onClick={() => setTab('range')}>From – To</button>
-            <button type="button" role="tab" aria-selected={tab === 'pick'} className={tab === 'pick' ? 'active' : ''} onClick={() => setTab('pick')}>Pick dates</button>
-          </div>
-          {tab === 'range' ? (
-            <>
-              <div className="range-fields">
-                <label>From<input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} /></label>
-                <label>To<input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label>
-              </div>
-              <div className="range-quick">
-                {quick('Last 7 days', shiftDay(today, -6), today)}
-                {quick('This month', monthStart, today)}
-                {quick('Last month', lastMonthStart, lastMonthEnd)}
-              </div>
-              <p className="range-help">{validIso(from) && validIso(to) && from <= to ? `${inRange(from, to).length} saved report ${inRange(from, to).length === 1 ? 'date' : 'dates'} in this range.` : 'Choose a valid range.'}</p>
-              <div className="range-actions">
-                <button type="button" className="primary" disabled={!(validIso(from) && validIso(to) && from <= to)} onClick={() => apply(inRange(from, to))}>Show these dates</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="range-pick-head">
-                <button type="button" className="link-btn" onClick={() => setPicked(new Set(saved.map(d => d.date)))}>All</button>
-                <button type="button" className="link-btn" onClick={() => setPicked(new Set())}>None</button>
-                <span>{picked.size} selected</span>
-              </div>
-              <ul className="range-pick-list">
-                {[...saved].reverse().map(d => (
-                  <li key={d.date}>
-                    <label>
-                      <input type="checkbox" checked={picked.has(d.date)} onChange={() => setPicked(prev => {
-                        const next = new Set(prev); if (next.has(d.date)) next.delete(d.date); else next.add(d.date); return next
-                      })} />
-                      <span>{formatDay(d.date, false)}</span>
-                      <small>{d.uploads} file{d.uploads === 1 ? '' : 's'}{d.has_report ? ' · report' : ''}</small>
-                    </label>
-                  </li>
-                ))}
-                {!saved.length && <li className="range-help">No saved dates yet.</li>}
-              </ul>
-              <div className="range-actions">
-                <button type="button" className="primary" disabled={!picked.size} onClick={() => apply([...picked])}>Show {picked.size || ''} {picked.size === 1 ? 'date' : 'dates'}</button>
-              </div>
-            </>
-          )}
-          {note && <p className="range-note">{note}</p>}
+      {open && (
+        <div className={`range-popover report-range-popover rw-popover${calendarStrip ? '' : ' rw-popover-page'}`} role="dialog" aria-label="Choose a date or a date range">
+          <RangeWheelPicker current={reportDate} applied={rangeActive ? rangeDates : [reportDate]} saved={saved}
+            onApply={applyRange} onCancel={() => setOpen(false)} />
         </div>
       )}
     </div>
