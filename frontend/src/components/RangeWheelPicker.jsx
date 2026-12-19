@@ -12,7 +12,7 @@ import { formatDay, todayIso } from '../lib/dates'
 // current  the day to start on;  applied  the dates applied now;  saved  [{ date }] with report files
 // onApply(start, end)  start <= end;  onCancel()
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 const utc = day => Date.parse(`${day}T00:00:00Z`)
 const daysBetween = (a, b) => Math.round((utc(b) - utc(a)) / 86400000)
 const pad = n => String(n).padStart(2, '0')
@@ -127,6 +127,8 @@ export default function RangeWheelPicker({ current, applied = [], saved = [], on
       <div className="rw-month-row" ref={grid} role="listbox" aria-multiselectable="true" tabIndex={0}
         aria-label="Days of the month: press and drag across days to choose a range, or click two days"
         style={{ '--days': days.length }}>
+        {WD.map(day => <span key={day} className="rw-weekday" aria-hidden="true">{day}</span>)}
+        {Array.from({ length: new Date(vYear, vMonth - 1, 1).getDay() }, (_, i) => <span key={`blank-${i}`} className="rw-blank" aria-hidden="true" />)}
         {days.map(day => {
           const wd = new Date(`${day}T00:00:00`).getDay()
           const inRange = day >= lo && day <= hi
@@ -136,9 +138,7 @@ export default function RangeWheelPicker({ current, applied = [], saved = [], on
               className={classes.filter(Boolean).join(' ')}
               title={`${formatDay(day, false)}${savedSet.has(day) ? ' · report files saved' : ''}`}
               onPointerDown={e => pressDay(e, day)} onPointerEnter={() => enterDay(day)}>
-              <small>{WD[wd]}</small>
               <b>{Number(day.slice(8, 10))}</b>
-              <i aria-hidden="true" />
             </button>
           )
         })}

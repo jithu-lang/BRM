@@ -258,6 +258,8 @@ footer { text-align: center; color: #8b97a7; font-size: 12px; padding: 24px 0; }
 .date-calendar-day { width: 100%; min-width: 0; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #263c51; font: inherit; font-size: 12px; cursor: pointer; }
 .date-calendar-day:hover { background: #e9f4f0; }
 .date-calendar-day.outside { color: #a5b0bd; }
+.date-calendar-weekday:first-child { color: #a43b2e; }
+.date-calendar-day.sunday:not(.selected) { color: #a43b2e; background: #fff1ee; font-weight: 700; }
 .date-calendar-day.today { box-shadow: inset 0 0 0 1px #2f8f78; }
 .date-calendar-day.selected { background: #08745f; color: #fff; font-weight: 800; }
 .date-calendar-foot { margin-top: 9px; padding-top: 9px; border-top: 1px solid #edf1f4; }
@@ -1248,4 +1250,95 @@ box-shadow: 0 14px 32px rgba(20, 43, 37, .16);
 
 .upload-history-table tbody tr.history-date-selected td:first-child {
   box-shadow: inset 3px 0 0 #2f8f78;
+}
+
+
+/* =========================================================
+   DESKTOP RESPONSIVE ADJUSTMENTS
+   Laptop: 1024px–1439px
+   ========================================================= */
+
+@media (min-width: 1024px) and (max-width: 1439px) {
+
+  /* Main application frame */
+  .ui.app-frame {
+    margin: 8px;
+    min-height: calc(100vh - 16px);
+    border-radius: 24px;
+  }
+
+  .ui.app-frame.table-page-scroll {
+    height: calc(100dvh - 16px);
+  }
+
+  /* Top navigation */
+  .ui .topbar {
+    gap: 12px;
+    padding: 12px 18px;
+  }
+
+  .ui .brand-logo {
+    width: 46px;
+    height: 46px;
+  }
+
+  .ui .top-actions {
+    gap: 8px;
+  }
+
+  .ui .round-btn,
+  .ui .avatar {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Left navigation rail */
+  .ui .rail {
+    width: 68px;
+    flex-basis: 68px;
+  }
+
+  .ui .rail:hover,
+  .ui .rail:focus-within {
+    width: 208px;
+    flex-basis: 208px;
+  }
+
+  /* Main page */
+  .ui main.page {
+    padding: 6px 18px 28px 8px;
+  }
+
+  .ui .header {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .ui .header h1 {
+    font-size: clamp(30px, 3vw, 42px);
+  }
+
+  /* Filter area */
+  .ui .filter-card {
+    padding: 16px 18px;
+  }
+
+  .ui .filter-fields {
+    gap: 10px 12px;
+  }
+
+  /* Table toolbar */
+  .ui .register-toolbar {
+    gap: 8px;
+  }
+
+  .ui .register-search {
+    min-width: 180px;
+    max-width: 360px;
+  }
+
+  /* Keep wide tables inside their scroll containers */
+  .ui .table-wrap {
+    max-width: 100%;
+  }
 }

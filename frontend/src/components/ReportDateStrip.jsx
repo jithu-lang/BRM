@@ -128,7 +128,7 @@ export default function ReportDateStrip({ current, applied, saved, onApply }) {
           const inRange = day >= start && day <= stop
           return (
             <button key={day} type="button" data-range-day={day}
-              className={day === start || day === stop ? 'endpoint' : inRange ? 'in-range' : undefined}
+              className={`${new Date(utcDay(day)).getUTCDay() === 0 ? 'sunday ' : ''}${day === start || day === stop ? 'endpoint' : inRange ? 'in-range' : ''}`.trim()}
               aria-label={formatDay(day)} aria-pressed={inRange}
               style={index === 0 ? { '--first-weekday': new Date(utcDay(first)).getUTCDay() + 1 } : undefined}
               onPointerDown={event => {
@@ -137,7 +137,7 @@ export default function ReportDateStrip({ current, applied, saved, onApply }) {
                 event.currentTarget.parentElement.setPointerCapture(event.pointerId)
               }}
               onClick={event => { if (event.detail === 0) pick(day) }}>
-              <span>{weekdayLabel.format(utcDay(day))}</span>
+              <span>{weekdayLabel.format(utcDay(day)).slice(0, 2)}</span>
               <b>{index + 1}</b>
             </button>
           )
