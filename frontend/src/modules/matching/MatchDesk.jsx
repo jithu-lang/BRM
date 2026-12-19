@@ -75,11 +75,11 @@ function bankColumns(matchedMode, actions, esMode = false) {
   ]
 }
 
-function bookColumns(matchedMode, actions) {
+function bookColumns(matchedMode, actions, showSource) {
   return [
     { key: 'date', label: 'Date', pct: matchedMode ? 19 : 15, min: matchedMode ? 124 : 92, text: r => niceDate(r.date), sort: r => isoOf(r.date) || r.reportDate },
     { key: 'party', label: 'Party', min: 150, text: r => [r.party, sourceOf(r.source).short, r.document].filter(Boolean).join(' · '),
-      render: r => <span className="dt-party"><span>{r.party || '—'}</span><small><span className={`src-tag src-${r.source}`}>{sourceOf(r.source).short}</span>{[r.code, r.document].filter(has).join(' · ')}</small></span> },
+      render: r => <span className="dt-party"><span>{r.party || '—'}</span><small>{showSource && <span className={`src-tag src-${r.source}`}>{sourceOf(r.source).short}</span>}{[r.code, r.document].filter(has).join(' · ')}</small></span> },
     { key: 'ref', label: 'Reference', pct: 16, min: 84, text: r => r.reference || '', render: r => <span className="dt-ref">{r.reference || <span className="none">—</span>}</span> },
     { key: 'amount', label: 'Amount', pct: 16, min: 96, num: true, text: r => formatPlain(r.amount), sort: r => r.amount, render: r => <span>{formatAmount(r.amount)}</span> },
     ...(matchedMode ? [] : [{ key: 'act', label: '', srLabel: 'Edit or delete', pct: 11, min: 70, render: actions }]),
@@ -351,7 +351,7 @@ export default function MatchDesk() {
     )
   }
   const bCols = useMemo(() => bankColumns(matchedMode, esMode ? null : actions, esMode), [matchedMode, esMode, can.edit, can.admin, decorateRow, deletingEntry])
-  const kCols = useMemo(() => bookColumns(matchedMode, actions), [matchedMode, can.edit, can.admin, decorateRow, deletingEntry])
+  const kCols = useMemo(() => bookColumns(matchedMode, actions, bookSource === 'all'), [matchedMode, bookSource, can.edit, can.admin, decorateRow, deletingEntry])
 
   // Matched face: one search / sort for the pairs, so the rows stay side by side.
   const [pairSort, setPairSort] = useState({ side: null, key: null, dir: 'asc' })
