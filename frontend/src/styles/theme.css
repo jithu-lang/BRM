@@ -1777,3 +1777,107 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ui .rw-apply:hover { background: #2b322e; }
 @media (prefers-reduced-motion: reduce) { .ui .rw-day { transition: none; } }
 .ui .rw-actions button { width: auto !important; min-width: 0 !important; }
+
+/* ══ Date / range picker card (curved band of days) — light green throughout ═══════════════════ */
+.ui .range-popover.rw-popover { width: auto !important; padding: 0; border-radius: 30px; background: transparent; box-shadow: none; }
+.ui .rw-card {
+  position: relative; width: 820px; max-width: 94vw; padding: 20px 26px 18px; border-radius: 30px; overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 18% 10%, rgba(212, 236, 222, .95), transparent 60%),
+    radial-gradient(90% 80% at 85% 90%, rgba(240, 228, 230, .9), transparent 65%),
+    linear-gradient(160deg, #eaf5ee, #f3f6f1 55%, #f4eeee);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .7) inset, 0 22px 50px -22px rgba(20, 60, 40, .45), 0 0 0 1px rgba(17, 21, 19, .05);
+  color: var(--ink); user-select: none;
+}
+.ui .rw-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ui .rw-modes { display: inline-flex; gap: 4px; padding: 5px; border-radius: 16px; background: rgba(255, 255, 255, .45); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6); }
+.ui .rw-modes button { width: auto !important; min-width: 150px; height: 40px; padding: 0 22px; border: 0; border-radius: 12px; background: transparent; color: #4b5a52; font: 600 15px var(--font); cursor: pointer; box-shadow: none; }
+.ui .rw-modes button.active { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(20, 60, 40, .12); }
+.ui .rw-today { display: inline-grid; place-items: center; width: 52px !important; min-width: 0; height: 52px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .55); color: #1f4d3c; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.ui .rw-today svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.ui .rw-today:hover { background: rgba(255, 255, 255, .85); }
+.ui .rw-heading { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 18px 0 4px; }
+.ui .rw-heading h3 { margin: 0; display: flex; align-items: baseline; gap: 18px; color: #fff; text-shadow: 0 2px 14px rgba(40, 90, 65, .28); line-height: 1; white-space: nowrap; }
+.ui .rw-heading h3 span { font-size: 54px; font-weight: 500; letter-spacing: -.03em; color: #2f5b49; text-shadow: none; }
+.ui .rw-heading h3 b { font-size: 76px; font-weight: 700; letter-spacing: -.03em; color: #1f4d3c; text-shadow: none; }
+.ui .rw-jump { width: 38px !important; min-width: 0; height: 38px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .5); color: #2f5b49; font-size: 22px; line-height: 1; cursor: pointer; box-shadow: none; }
+.ui .rw-jump:hover { background: rgba(255, 255, 255, .85); }
+.ui .rw-band { position: relative; height: 170px; margin: 0 -26px; outline: none; cursor: ew-resize; touch-action: none; }
+.ui .rw-band:focus-visible { box-shadow: inset 0 0 0 2px rgba(61, 143, 106, .35); border-radius: 18px; }
+.ui .rw-lines { position: absolute; left: 50%; top: 0; transform: translateX(-50%); overflow: visible; pointer-events: none; }
+.ui .rw-lines path { fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.5; filter: drop-shadow(0 1px 1px rgba(40, 90, 65, .12)); }
+.ui .rw-day {
+  position: absolute; left: 50%; top: 36px; width: 64px !important; min-width: 0 !important; margin-left: -32px; height: 84px; padding: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 18px; border: 0; background: transparent; box-shadow: none; color: var(--ink);
+  cursor: pointer; transition: transform .38s cubic-bezier(.3, .7, .2, 1), opacity .3s ease;
+}
+.ui .rw-day small { height: 18px; font-size: 16px; font-weight: 500; line-height: 18px; color: #4b6157; }
+.ui .rw-day b { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: 19px; font-weight: 600; color: #3b5247; font-variant-numeric: tabular-nums; transition: background-color .15s, color .15s, box-shadow .15s; }
+.ui .rw-day i { position: absolute; bottom: -6px; width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.ui .rw-day.saved i { background: #3d8f6a; }
+.ui .rw-day.sun small, .ui .rw-day.sun b { color: #9aa9a1; }
+.ui .rw-day.m1 small { font-weight: 800; color: #1f4d3c; }
+.ui .rw-day:hover b { background: rgba(255, 255, 255, .7); }
+.ui .rw-day.today b { box-shadow: inset 0 0 0 2px #d9a03a; }
+.ui .rw-day.mid small { color: var(--ink); font-weight: 700; }
+/* the chosen days: light green (as the matched rows), the ends a deeper light green */
+.ui .rw-day.in b { background: #dcf1e5; color: #1f4d3c; }
+.ui .rw-day.lo b, .ui .rw-day.hi b { background: #bfe5cf; color: #15402f; font-weight: 800; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 4px 12px -4px rgba(40, 110, 75, .45); }
+.ui .rw-mode-month .rw-day { width: 36px !important; margin-left: -18px; gap: 20px; }
+.ui .rw-mode-month .rw-day small { font-size: 11px; }
+.ui .rw-mode-month .rw-day b { width: 32px; height: 32px; font-size: 14px; margin-top: 4px; }
+.ui .rw-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.ui .rw-summary { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: #3b5247; }
+.ui .rw-summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.ui .rw-summary small { font-size: 13px; font-weight: 500; color: #6f8178; }
+.ui .rw-actions { display: inline-flex; align-items: center; gap: 10px; }
+.ui .rw-cancel { width: auto !important; min-width: 0 !important; height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .55); color: #3b5247; font: 600 15px var(--font); cursor: pointer; box-shadow: none; }
+.ui .rw-apply { width: auto !important; min-width: 0 !important; height: 48px; padding: 0 24px; border: 0; border-radius: 999px; background: #cdeedb; color: #15402f; font: 700 16px var(--font); cursor: pointer; box-shadow: 0 0 0 1px rgba(61, 143, 106, .25), 0 6px 16px -8px rgba(40, 110, 75, .5); }
+.ui .rw-apply:hover { background: #bfe5cf; }
+.ui .rw-apply span { margin-right: 6px; }
+.ui .cmp-tablebar .range-popover.rw-popover { width: auto !important; }
+
+/* the small date wheel in the pills: light green instead of the dark fills */
+.ui .table-date-pill .date-wheel .dw-day.mid { background: #cdeedb; color: #15402f; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #8fcaa9; }
+.ui .table-date-pill .date-wheel .dw-day.mid.in { background: #bfe5cf; color: #15402f; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #8fcaa9; }
+.ui .table-date-pill .date-wheel .dw-day.in { background: #e4f5ea; color: #1f4d3c; }
+/* the card picker replaces the earlier strip picker: drop that strip's band / borders */
+.ui .rw-card .rw-day, .ui .rw-card .rw-day.in, .ui .rw-card .rw-day.lo, .ui .rw-card .rw-day.hi, .ui .rw-card .rw-day.m1 { background: transparent; box-shadow: none; border-radius: 0; }
+.ui .rw-card .rw-day em { display: none; }
+.ui .rw-card .rw-summary { flex-direction: row; flex-wrap: wrap; }
+.ui .rw-card .rw-day.lo b, .ui .rw-card .rw-day.hi b { background: #bfe5cf; color: #15402f; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 4px 12px -4px rgba(40, 110, 75, .45); }
+
+/* ── Picker card, compact and light (no dark fills) ── */
+.ui .rw-card { width: 460px; padding: 14px 16px 12px; border-radius: 22px;
+  background: radial-gradient(120% 90% at 15% 0%, rgba(226, 243, 233, .95), transparent 60%), radial-gradient(90% 80% at 90% 100%, rgba(246, 236, 238, .9), transparent 65%), linear-gradient(160deg, #f1f8f3, #f8f9f6 55%, #f8f3f3);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .8) inset, 0 16px 36px -18px rgba(40, 90, 65, .35), 0 0 0 1px rgba(17, 21, 19, .06); }
+.ui .rw-modes { padding: 3px; border-radius: 12px; }
+.ui .rw-modes button { min-width: 96px; height: 30px; padding: 0 14px; border-radius: 9px; font-size: 13px; color: #6a7a72; }
+.ui .rw-modes button.active { color: #2f5b49; box-shadow: 0 1px 4px rgba(40, 90, 65, .12); }
+.ui .rw-today { width: 34px !important; height: 34px; color: #3d6f5a; }
+.ui .rw-today svg { width: 18px; height: 18px; }
+.ui .rw-heading { gap: 10px; margin: 8px 0 0; }
+.ui .rw-heading h3 { gap: 10px; }
+.ui .rw-heading h3 span { font-size: 26px; font-weight: 500; color: #4e7563; }
+.ui .rw-heading h3 b { font-size: 34px; font-weight: 700; color: #3d6f5a; }
+.ui .rw-jump { width: 28px !important; height: 28px; font-size: 17px; color: #4e7563; }
+.ui .rw-band { height: 124px; margin: 0 -16px; }
+.ui .rw-lines path { stroke: rgba(255, 255, 255, .95); stroke-width: 1.2; }
+.ui .rw-day { top: 22px; width: 46px !important; margin-left: -23px; height: 66px; gap: 12px; }
+.ui .rw-day small { height: 14px; font-size: 12px; line-height: 14px; color: #7b8c84; }
+.ui .rw-day b { width: 34px; height: 34px; font-size: 14px; font-weight: 600; color: #4b6157; }
+.ui .rw-day i { bottom: -4px; width: 4px; height: 4px; }
+.ui .rw-day.mid small { color: #3d6f5a; }
+.ui .rw-card .rw-day.in b { background: #e3f4ea; color: #3d6f5a; }
+.ui .rw-card .rw-day.lo b, .ui .rw-card .rw-day.hi b { background: #cdeedb; color: #2f5b49; font-weight: 700; box-shadow: 0 0 0 2px #fff, 0 3px 8px -3px rgba(61, 143, 106, .45); }
+.ui .rw-mode-month .rw-day { width: 28px !important; margin-left: -14px; gap: 14px; }
+.ui .rw-mode-month .rw-day small { font-size: 9.5px; }
+.ui .rw-mode-month .rw-day b { width: 24px; height: 24px; font-size: 11.5px; margin-top: 4px; }
+.ui .rw-foot { margin-top: 2px; gap: 8px; }
+.ui .rw-summary { gap: 6px; font-size: 12.5px; color: #4e7563; }
+.ui .rw-summary svg { width: 14px; height: 14px; }
+.ui .rw-summary small { font-size: 11px; color: #8a9a92; }
+.ui .rw-cancel { height: 32px; padding: 0 12px; font-size: 12.5px; color: #5d7067; }
+.ui .rw-apply { height: 34px; padding: 0 16px; font-size: 13px; color: #2f5b49; background: #d8f1e2; box-shadow: 0 0 0 1px rgba(61, 143, 106, .22); }
+.ui .rw-apply:hover { background: #cdeedb; }
+.ui .cmp-tablebar .range-popover.rw-popover { left: 50%; transform: translateX(-50%); }

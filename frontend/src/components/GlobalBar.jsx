@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReport } from '../app/ReportProvider'
 import { NAV } from '../app/constants'
 import { formatDay, shiftDay, todayIso, validIso } from '../lib/dates'
@@ -82,6 +82,18 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
   const rangeLoading = controlled ? Boolean(controlLoading) : report.rangeLoading
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
+  const popRef = useRef(null)
+  // Keep the picker inside the window (a date pill near the right edge opens it to the left).
+  useLayoutEffect(() => {
+    const pop = popRef.current
+    if (!open || !pop) return
+    pop.style.marginLeft = '0px'
+    const r = pop.getBoundingClientRect()
+    const over = r.right - (window.innerWidth - 12)
+    const under = 12 - r.left
+    if (over > 0) pop.style.marginLeft = `${-over}px`
+    else if (under > 0) pop.style.marginLeft = `${under}px`
+  }, [open])
   const saved = useMemo(() => [...dates].sort((a, b) => a.date.localeCompare(b.date)), [dates])
 
   useEffect(() => {
@@ -141,7 +153,7 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
       )}
       {rangeActive && !singlePill && <button type="button" className="range-clear" onClick={() => setRangeDates([])} title="Back to the single report date">✕ Single date</button>}
       {open && (
-        <div className={`range-popover report-range-popover rw-popover${calendarStrip ? '' : ' rw-popover-page'}`} role="dialog" aria-label="Choose a date or a date range">
+        <div ref={popRef} className={`range-popover report-range-popover rw-popover${calendarStrip ? '' : ' rw-popover-page'}`} role="dialog" aria-label="Choose a date or a date range">
           <RangeWheelPicker current={reportDate} applied={rangeActive ? rangeDates : [reportDate]} saved={saved}
             onApply={applyRange} onCancel={() => setOpen(false)} />
         </div>
