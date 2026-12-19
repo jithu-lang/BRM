@@ -88,7 +88,7 @@ export function DateRangeButton({ singlePill = false, calendarStrip = false, spl
     const pop = popRef.current
     if (!open || !pop) return
     pop.style.marginLeft = '0px'
-    const r = pop.getBoundingClientRect()
+    const r = (pop.firstElementChild || pop).getBoundingClientRect() // the card (the popover box may be 0 wide)
     const over = r.right - (window.innerWidth - 12)
     const under = 12 - r.left
     if (over > 0) pop.style.marginLeft = `${-over}px`
